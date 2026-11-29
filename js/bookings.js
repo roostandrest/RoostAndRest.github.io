@@ -6490,7 +6490,21 @@ function showPaymentModal(bkId) {
       <button class="modal-close" onclick="this.closest('.modal-overlay').remove()">✕</button>
       <h2>💰 Add Payment</h2>
       ${prevDueHtml}
-      <div class="form-group"><label>Amount ₹ *</label><input id="payAmt" type="number" placeholder="Amount" /></div>
+      <div class="form-group">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <label style="margin:0;font-weight:700;">Amount ₹ *</label>
+          ${totalCollectible > 0 ? `<span style="font-size:11px;color:#DC2626;font-weight:700;">Due: ₹${totalCollectible.toLocaleString('en-IN')}</span>` : ''}
+        </div>
+        <input id="payAmt" type="number" inputmode="numeric" onfocus="this.select()" onwheel="this.blur()" placeholder="Amount" value="${totalCollectible > 0 ? totalCollectible : ''}" style="font-size:16px;font-weight:800;border-radius:8px;" />
+        ${totalCollectible > 0 ? `
+          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;">
+            <button type="button" class="btn-sm" onclick="document.getElementById('payAmt').value=${totalCollectible}" style="padding:2px 7px;font-size:10.5px;font-weight:700;background:#DCFCE7;color:#15803D;border:1px solid #86EFAC;border-radius:4px;cursor:pointer;">✓ Full Due (₹${totalCollectible.toLocaleString('en-IN')})</button>
+            <button type="button" class="btn-sm" onclick="document.getElementById('payAmt').value=${Math.round(totalCollectible / 2)}" style="padding:2px 7px;font-size:10.5px;font-weight:700;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;border-radius:4px;cursor:pointer;">50% (₹${Math.round(totalCollectible / 2).toLocaleString('en-IN')})</button>
+            <button type="button" class="btn-sm" onclick="document.getElementById('payAmt').value=1000" style="padding:2px 7px;font-size:10.5px;font-weight:700;background:#F1F5F9;color:#334155;border:1px solid #CBD5E1;border-radius:4px;cursor:pointer;">₹1,000</button>
+            <button type="button" class="btn-sm" onclick="document.getElementById('payAmt').value=2000" style="padding:2px 7px;font-size:10.5px;font-weight:700;background:#F1F5F9;color:#334155;border:1px solid #CBD5E1;border-radius:4px;cursor:pointer;">₹2,000</button>
+          </div>
+        ` : ''}
+      </div>
       <div class="form-group"><label>Mode</label>
         <select id="payMode" onchange="onPayModeChange()">
           <option value="Cash">Cash</option>
@@ -6905,7 +6919,7 @@ async function editPayment(payId, bkId) {
       </h2>
       <div class="form-group" style="margin-bottom:12px;">
         <label style="font-size:12px; font-weight:700; color:#334155; margin-bottom:4px; display:block;">Amount ₹ *</label>
-        <input id="editPayAmt" type="number" step="0.01" value="${pay.amount || 0}" 
+        <input id="editPayAmt" type="number" step="0.01" inputmode="numeric" onfocus="this.select()" onwheel="this.blur()" value="${pay.amount || 0}" 
                style="width:100%; padding:9px 12px; border:1.5px solid #cbd5e1; border-radius:8px; font-size:16px; font-weight:800; color:#0f172a; box-sizing:border-box;" />
       </div>
       <div class="form-group" style="margin-bottom:12px;">
