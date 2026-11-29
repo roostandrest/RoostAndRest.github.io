@@ -2674,6 +2674,13 @@ function renderShell(content, activePage = 'bookings') {
             <button type=button class=topbar-combined-receipt-btn onclick="window.openCombinedReceiptByDateModal ? window.openCombinedReceiptByDateModal() : (window.BOOKING_RECEIPT_ENGINE && window.BOOKING_RECEIPT_ENGINE.openCombinedReceiptByDateModal())" title="Combined Multi-Property Receipt by Mobile / Dates" style="background:#FFF7ED;border:1.5px solid #FDBA74;color:#C2410C;padding:7px 12px;border-radius:10px;font-weight:700;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
               <span style="font-size:14px;">🧾</span> <span class="topbar-combined-receipt-text">Combined Receipt</span>
             </button>
+            <!-- ⚡ Fetch / Auto-Fill Website Properties Button -->
+            ${SESSION.role !== 'caretaker' ? `
+              <button type="button" class="topbar-sync-properties-btn" onclick="window.openPropertyAutoSyncModal ? window.openPropertyAutoSyncModal() : (window.navigate('rooms'), setTimeout(() => window.openPropertyAutoSyncModal?.(), 400))" title="1-Click Fetch & Auto-Fill Properties from Website & Airbnb" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg, #EA580C 0%, #C2410C 100%);color:#ffffff;border:none;border-radius:10px;padding:6px 12px;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 2px 6px rgba(194,65,12,0.3);white-space:nowrap;transition:all 0.15s ease;">
+                <span>⚡</span>
+                <span class="topbar-sync-prop-text">Fetch Properties</span>
+              </button>
+            ` : ''}
             <!-- Primary Action Button: HomeyHuts Style Coral Red + New Booking -->
             <button type="button" class="topbar-new-booking-btn" onclick="if(window.renderAddBooking) renderAddBooking();" title="Create New Reservation">
               <span class="topbar-new-booking-icon"><i class="ti ti-plus"></i></span> <span class="topbar-new-booking-text">New Booking</span>
