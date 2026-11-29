@@ -2670,17 +2670,10 @@ function renderShell(content, activePage = 'bookings') {
               ` : ''}
             </div>
 
-            <!-- 1-Click WhatsApp Status Generator (Blossom Skyline) -->
-            <button type="button" class="topbar-wa-status-btn" onclick="typeof window.openBlossomSkylineDailyStatusModal === 'function' ? window.openBlossomSkylineDailyStatusModal() : (window.navigate('daily-report'), setTimeout(() => window.openBlossomSkylineDailyStatusModal?.(), 500))" title="1-Click WhatsApp Booking Data Status (Flats 101–501)">
-              <i class="ti ti-brand-whatsapp"></i>
-              <span class="topbar-wa-status-text">📋 WA Status</span>
-            </button>
-
             <!-- Combined / Multi-Booking Receipt Button -->
             <button type=button class=topbar-combined-receipt-btn onclick="window.openCombinedReceiptByDateModal ? window.openCombinedReceiptByDateModal() : (window.BOOKING_RECEIPT_ENGINE && window.BOOKING_RECEIPT_ENGINE.openCombinedReceiptByDateModal())" title="Combined Multi-Property Receipt by Mobile / Dates" style="background:#FFF7ED;border:1.5px solid #FDBA74;color:#C2410C;padding:7px 12px;border-radius:10px;font-weight:700;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
               <span style="font-size:14px;">🧾</span> <span class="topbar-combined-receipt-text">Combined Receipt</span>
             </button>
-
             <!-- Primary Action Button: HomeyHuts Style Coral Red + New Booking -->
             <button type="button" class="topbar-new-booking-btn" onclick="if(window.renderAddBooking) renderAddBooking();" title="Create New Reservation">
               <span class="topbar-new-booking-icon"><i class="ti ti-plus"></i></span> <span class="topbar-new-booking-text">New Booking</span>

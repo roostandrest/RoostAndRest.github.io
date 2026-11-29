@@ -342,11 +342,11 @@
       id: 'blossomWhatsAppStatus',
       type: 'menu',
       group: 'Reports & Analytics',
-      icon: '📋',
-      title: 'WhatsApp Booking Status (Blossom Skyline 101–501)',
-      sub: '1-click copy daily booking status for WhatsApp "Booking Data" group',
-      keywords: ['whatsapp status', 'booking data', 'whatsapp group', 'blossom skyline', 'updated booking status', 'status message', 'daily status'],
-      action: () => typeof window.openBlossomSkylineDailyStatusModal === 'function' ? window.openBlossomSkylineDailyStatusModal() : (window.navigate('daily-report'), setTimeout(() => window.openBlossomSkylineDailyStatusModal?.(), 500))
+      icon: '💬',
+      title: 'WhatsApp Automation Hub',
+      sub: 'Manage WhatsApp templates, group alerts & guest passes',
+      keywords: ['whatsapp', 'whatsapp hub', 'guest pass', 'templates'],
+      action: () => window.navigate('whatsapp-hub')
     },
     {
       id: 'analytics',

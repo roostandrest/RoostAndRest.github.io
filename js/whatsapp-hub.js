@@ -20,16 +20,16 @@
 
     // 3 Essential Auto-Dispatches for New Bookings
     send_welcome: true, // 🔑 Direct Guest Booking Pass (Active)
-    send_booking_group: true, // 🛎️ 📒Booking Data Group Alert (Active)
-    send_investor_booking: true, // 💼 Property Investor Group Alert (Active)
+    send_booking_group: false, // OFF (Manual / Configured Group)
+    send_investor_booking: false, // OFF
     send_housekeeping_checkout: false, // OFF
     send_investor_reports: false, // OFF
     send_arrival: false, // OFF
     send_checkout: false, // OFF
 
-    // Group Identifiers (Auto-discovered from your WhatsApp)
-    booking_group_id: '120363425834560086@g.us', // 📒Booking Data
-    housekeeping_group_id: '120363426832875312@g.us', // Chinhat All booking offline
+    // Group Identifiers (Configured per partner workspace)
+    booking_group_id: '',
+    housekeeping_group_id: '',
     investor_groups: {
       // Room IDs
       'VIL-105': '120363427551867491@g.us', // The Yellow House -> Roost & Rest Owners Group
@@ -122,7 +122,14 @@
   function getLocalConfig() {
     try {
       const raw = localStorage.getItem(WA_LOCAL_CONFIG_KEY);
-      return raw ? JSON.parse(raw) : null;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && (parsed.booking_group_id === '120363425834560086@g.us' || !parsed.booking_group_id)) {
+        parsed.booking_group_id = '';
+        parsed.send_booking_group = false;
+        try { localStorage.setItem(WA_LOCAL_CONFIG_KEY, JSON.stringify(parsed)); } catch(e){}
+      }
+      return parsed;
     } catch (e) { return null; }
   }
 
@@ -490,7 +497,7 @@
       return;
     }
 
-    const groupId = HUB.config.booking_group_id || '120363425834560086@g.us';
+    const groupId = HUB.config.booking_group_id || '';
     if (!groupId) {
       console.log('ℹ️ Booking group ID not configured in Settings.');
       return;
@@ -1782,7 +1789,7 @@ Roost And Rest Stays Property Management`;
               Sends immediate booking summary to 📒Booking Data group when a booking is confirmed.
             </p>
             <div style="font-size:11px;color:#334155;background:rgba(0,0,0,0.04);padding:6px 8px;border-radius:6px;word-break:break-all;">
-              Target: <b>${c.booking_group_id || '120363425834560086@g.us (📒Booking Data)'}</b>
+              Target: <b>${c.booking_group_id ? escapeHtml(c.booking_group_id) : '<span style="color:#DC2626;">Manual Dispatch / Group Not Configured</span>'}</b>
             </div>
           </div>
 
@@ -2101,7 +2108,7 @@ Roost And Rest Stays Property Management`;
       send_housekeeping_checkout: false,
       send_investor_reports: document.getElementById('cfgSendInvestor')?.checked === true,
       send_checkout: document.getElementById('cfgSendCheckout')?.checked === true,
-      booking_group_id: document.getElementById('cfgBookingGroup')?.value?.trim() || '120363425834560086@g.us',
+      booking_group_id: document.getElementById('cfgBookingGroup')?.value?.trim() || '',
       housekeeping_group_id: '',
       investor_groups: invGroups,
       gateway_type: 'baileys',
