@@ -159,6 +159,14 @@
     if (l.includes('rustic') || l.includes('anjuman') || l.includes('rst-116')) return 'RST-116';
     if (l.includes('zenvana') || l.includes('rst-117')) return 'RST-117';
     if (l.includes('nawab house') || l.includes('presidential') || l.includes('rst-118')) return 'RST-118';
+    if (l.includes('chill zone') || l.includes('rst-119')) return 'RST-119';
+    if (l.includes('crown jewel') || l.includes('rst-120')) return 'RST-120';
+    if (l.includes('farm story') || l.includes('rst-121')) return 'RST-121';
+    if (l.includes('mint') || l.includes('rst-122')) return 'RST-122';
+    if (l.includes('saffron') || l.includes('rst-123')) return 'RST-123';
+    if (l.includes('pearl') || l.includes('rst-124')) return 'RST-124';
+    if (l.includes('city escape') || l.includes('rst-125')) return 'RST-125';
+    if (l.includes('anandam') || l.includes('rst-126')) return 'RST-126';
     return null;
   };
 

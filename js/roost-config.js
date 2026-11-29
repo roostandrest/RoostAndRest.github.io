@@ -1,5 +1,5 @@
 // ══════════════════════════════════════════════════════════════════
-// ROOST AND REST PROPERTIES CONFIGURATION (18 PROPERTIES)
+// ROOST AND REST PROPERTIES CONFIGURATION (26 PROPERTIES)
 // Lucknow, Uttar Pradesh
 // ══════════════════════════════════════════════════════════════════
 
@@ -80,8 +80,8 @@ window.UHHS_PROPERTIES = [
     "id": 7,
     "room_id": "RST-107",
     "unit_no": "107",
-    "property_name": "The Comfort Corner: 2BHK Centrally located",
-    "nickname": "The Comfort Corner",
+    "property_name": "Comfort Corner:BBD academy | indra gandhi prat.",
+    "nickname": "Comfort Corner",
     "type": "2BHK Central Flat",
     "location": "Centrally Located Lucknow",
     "cover_image": "https://a0.muscache.com/im/pictures/hosting/Hosting-1546149723330595826/original/198c4447-ad8e-4dca-8f26-af3f552e7874.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
@@ -212,12 +212,108 @@ window.UHHS_PROPERTIES = [
     "id": 18,
     "room_id": "RST-118",
     "unit_no": "118",
-    "property_name": "Roost Presidential Suite : Luxury Stay",
-    "nickname": "Presidential Suite",
-    "type": "Luxury Penthouse",
-    "location": "Gomti Nagar, Lucknow",
+    "property_name": "The Nawab House: 1RK With Terrace",
+    "nickname": "The Nawab House",
+    "type": "1RK With Terrace",
+    "location": "Lucknow, India",
     "cover_image": "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80",
     "active": true,
+    "ical_url": "https://www.airbnb.co.in/calendar/ical/1772311030162498401.ics?t=f1f228935cb249a2916a8a116ed9a521"
+  },
+  {
+    "id": 19,
+    "room_id": "RST-119",
+    "unit_no": "119",
+    "property_name": "The Chill Zone",
+    "nickname": "The Chill Zone",
+    "type": "Entire Home",
+    "location": "Ahmamau, Lucknow",
+    "cover_image": "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=1200&q=80",
+    "active": true,
+    "ical_url": ""
+  },
+  {
+    "id": 20,
+    "room_id": "RST-120",
+    "unit_no": "120",
+    "property_name": "The Crown Jewel",
+    "nickname": "The Crown Jewel",
+    "type": "Luxury Home",
+    "location": "Ahmamau, Lucknow",
+    "cover_image": "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80",
+    "active": true,
+    "ical_url": ""
+  },
+  {
+    "id": 21,
+    "room_id": "RST-121",
+    "unit_no": "121",
+    "property_name": "The Farm Story",
+    "nickname": "The Farm Story",
+    "type": "Farmhouse / Villa",
+    "location": "Nawabganj, India",
+    "cover_image": "https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&w=1200&q=80",
+    "active": true,
+    "ical_url": ""
+  },
+  {
+    "id": 22,
+    "room_id": "RST-122",
+    "unit_no": "122",
+    "property_name": "The Mint : 3BHK | Ekana | Lulu | Medanta",
+    "nickname": "The Mint",
+    "type": "3BHK Flat",
+    "location": "Ekana | Lulu | Medanta, Lucknow",
+    "cover_image": "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=1200&q=80",
+    "active": true,
+    "ical_url": ""
+  },
+  {
+    "id": 23,
+    "room_id": "RST-123",
+    "unit_no": "123",
+    "property_name": "The Saffron : 3BHK | Ekana | Lulu | Medanta",
+    "nickname": "The Saffron",
+    "type": "3BHK Flat",
+    "location": "Ekana | Lulu | Medanta, Lucknow",
+    "cover_image": "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=1200&q=80",
+    "active": true,
+    "ical_url": ""
+  },
+  {
+    "id": 24,
+    "room_id": "RST-124",
+    "unit_no": "124",
+    "property_name": "The Pearl : 3BHK|Ekana|Lulu|Medanta",
+    "nickname": "The Pearl",
+    "type": "3BHK Flat",
+    "location": "Ekana | Lulu | Medanta, Lucknow",
+    "cover_image": "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=1200&q=80",
+    "active": true,
+    "ical_url": ""
+  },
+  {
+    "id": 25,
+    "room_id": "RST-125",
+    "unit_no": "125",
+    "property_name": "The City Escape | Hazratganj | Ambedkar park |1090",
+    "nickname": "The City Escape",
+    "type": "City Apartment",
+    "location": "Hazratganj / 1090, Lucknow",
+    "cover_image": "https://images.unsplash.com/photo-1502005229762-ae1b460c5a08?auto=format&fit=crop&w=1200&q=80",
+    "active": false,
+    "ical_url": ""
+  },
+  {
+    "id": 26,
+    "room_id": "RST-126",
+    "unit_no": "126",
+    "property_name": "Anandam Farmhouse : By Roost_and_rest_stays",
+    "nickname": "Anandam Farmhouse",
+    "type": "Farmhouse Retreat",
+    "location": "Nawabganj, India",
+    "cover_image": "https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=1200&q=80",
+    "active": false,
     "ical_url": ""
   }
 ];

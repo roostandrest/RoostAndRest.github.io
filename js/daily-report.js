@@ -663,7 +663,7 @@ async function openBlossomSkylineDailyStatusModal(targetDate) {
       { num: '104', roomIds: ['RST-104', '104'], name: 'Palladium Loft' },
       { num: '105', roomIds: ['RST-105', '105'], name: 'Peaceful Nest' },
       { num: '106', roomIds: ['RST-106', '106'], name: 'The Awadh Retreat' },
-      { num: '107', roomIds: ['RST-107', '107'], name: 'The Comfort Corner' },
+      { num: '107', roomIds: ['RST-107', '107'], name: 'Comfort Corner' },
       { num: '108', roomIds: ['RST-108', '108'], name: 'The Cozy Corner' },
       { num: '109', roomIds: ['RST-109', '109'], name: 'The Eighteenth' },
       { num: '110', roomIds: ['RST-110', '110'], name: 'Family Fun Heaven' },
@@ -674,7 +674,15 @@ async function openBlossomSkylineDailyStatusModal(targetDate) {
       { num: '115', roomIds: ['RST-115', '115'], name: 'The Nivora Nest' },
       { num: '116', roomIds: ['RST-116', '116'], name: 'The Rustic Anjuman' },
       { num: '117', roomIds: ['RST-117', '117'], name: 'The Zenvana' },
-      { num: '118', roomIds: ['RST-118', '118'], name: 'Presidential Suite' }
+      { num: '118', roomIds: ['RST-118', '118'], name: 'The Nawab House' },
+      { num: '119', roomIds: ['RST-119', '119'], name: 'The Chill Zone' },
+      { num: '120', roomIds: ['RST-120', '120'], name: 'The Crown Jewel' },
+      { num: '121', roomIds: ['RST-121', '121'], name: 'The Farm Story' },
+      { num: '122', roomIds: ['RST-122', '122'], name: 'The Mint' },
+      { num: '123', roomIds: ['RST-123', '123'], name: 'The Saffron' },
+      { num: '124', roomIds: ['RST-124', '124'], name: 'The Pearl' },
+      { num: '125', roomIds: ['RST-125', '125'], name: 'The City Escape' },
+      { num: '126', roomIds: ['RST-126', '126'], name: 'Anandam Farmhouse' }
     ];
 
     window._blossomStatusCache = {

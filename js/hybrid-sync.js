@@ -21,7 +21,15 @@ window.HYBRID_SYNC = {
     'RST-115': { name: 'The Nivora Nest', ical_url: 'https://www.airbnb.co.in/calendar/ical/1754941277309610915.ics?t=6e51c92ebde64a44afd3e458567649e8' },
     'RST-116': { name: 'The Rustic Anjuman', ical_url: 'https://www.airbnb.co.in/calendar/ical/1311579015127768002.ics?t=c8643707c3f64209a5df88ec437a971e' },
     'RST-117': { name: 'The Zenvana', ical_url: 'https://www.airbnb.co.in/calendar/ical/1700681506593234895.ics?t=39b3c1418cc348cdab4910f2a7fcbb8a' },
-    'RST-118': { name: 'The Nawab House / Presidential Suite', ical_url: 'https://www.airbnb.co.in/calendar/ical/1772311030162498401.ics?t=f1f228935cb249a2916a8a116ed9a521' }
+    'RST-118': { name: 'The Nawab House: 1RK With Terrace', ical_url: 'https://www.airbnb.co.in/calendar/ical/1772311030162498401.ics?t=f1f228935cb249a2916a8a116ed9a521' },
+    'RST-119': { name: 'The Chill Zone', ical_url: '' },
+    'RST-120': { name: 'The Crown Jewel', ical_url: '' },
+    'RST-121': { name: 'The Farm Story', ical_url: '' },
+    'RST-122': { name: 'The Mint', ical_url: '' },
+    'RST-123': { name: 'The Saffron', ical_url: '' },
+    'RST-124': { name: 'The Pearl', ical_url: '' },
+    'RST-125': { name: 'The City Escape', ical_url: '' },
+    'RST-126': { name: 'Anandam Farmhouse', ical_url: '' }
   },
   mergedBookings: [],
   timerId: null,
