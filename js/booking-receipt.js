@@ -235,7 +235,7 @@ window.BOOKING_RECEIPT_ENGINE = (function() {
   }
 
   // 1. Fetch Complete Booking Data for Receipt
-  async function fetchBookingReceiptData(bookingIdOrPhone) {
+  async function fetchBookingReceiptData(bookingIdOrPhone, options = {}) {
     let client = window.sb;
     if (!client && typeof supabase !== 'undefined') {
       const url = typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : window.SUPABASE_URL;
@@ -264,14 +264,79 @@ window.BOOKING_RECEIPT_ENGINE = (function() {
         .maybeSingle();
       if (error) throw error;
       booking = data;
+
+      // 🌟 AUTOMATIC GROUPING DETECTION:
+      // If this booking belongs to a Multi-Property Group or has sibling bookings for the same phone on same/overlapping dates,
+      // automatically group them into a consolidated group receipt (unless forceSingle is explicitly requested)!
+      if (booking && !options?.forceSingle) {
+        let siblingBks = null;
+
+        // 1. Check if stay_group_id links multiple bookings
+        if (booking.stay_group_id && !booking.stay_group_id.startsWith('B')) {
+          const { data: gData } = await client.from('guest_register')
+            .select('*, rooms(*)')
+            .eq('stay_group_id', booking.stay_group_id)
+            .eq('is_cancelled', false)
+            .order('check_in', { ascending: true });
+          if (gData && gData.length > 1) {
+            siblingBks = gData;
+          }
+        }
+
+        // 2. Auto-detect siblings by phone and matching/overlapping stay dates
+        if (!siblingBks && booking.phone) {
+          const pDigits = cleanPhone(booking.phone);
+          const last10 = pDigits.slice(-10);
+          if (last10.length === 10) {
+            const { data: pData } = await client.from('guest_register')
+              .select('*, rooms(*)')
+              .or(`phone.ilike.%${last10}%,phone.eq.${pDigits}`)
+              .eq('is_cancelled', false)
+              .order('check_in', { ascending: true });
+
+            if (pData && pData.length > 1) {
+              const bCi = booking.check_in || '';
+              const bCo = booking.check_out || bCi;
+              const overlapping = pData.filter(b => {
+                const ci = b.check_in || '';
+                const co = b.check_out || ci;
+                return (ci === bCi) || (ci <= bCo && co >= bCi);
+              });
+              if (overlapping.length > 1) {
+                siblingBks = overlapping;
+              }
+            }
+          }
+        }
+
+        // If multiple sibling properties are found, automatically return consolidated multiData!
+        if (siblingBks && siblingBks.length > 1) {
+          const multi = await fetchMultiBookingReceiptData(siblingBks.map(b => b.booking_id));
+          if (multi && multi.bookings && multi.bookings.length > 1) {
+            return {
+              isMultiGroup: true,
+              multiData: multi,
+              originalBooking: booking
+            };
+          }
+        }
+      }
     } else {
       // Search by phone or query
       const digits = cleanPhone(bookingIdOrPhone);
+      if (digits.length >= 10) {
+        // 🌟 ALL BOOKINGS EK SATH: Automatically fetch and consolidate all bookings for this guest phone!
+        const multi = await fetchMultiBookingReceiptData(digits);
+        if (multi && multi.bookings && multi.bookings.length > 0) {
+          return { isMultiGroup: true, multiData: multi };
+        }
+      }
+
       const { data, error } = await client.from('guest_register')
         .select('*, rooms(*)')
         .or(`phone.ilike.%${digits}%,booking_id.eq.${bookingIdOrPhone}`)
         .order('check_in', { ascending: false })
-        .limit(10);
+        .limit(30);
       if (error) throw error;
       if (!data || !data.length) return null;
       if (data.length === 1) {
@@ -324,7 +389,7 @@ window.BOOKING_RECEIPT_ENGINE = (function() {
     const checkOutTime = formatTime(booking.check_out_time || '11:00');
     const todayStr = formatDate(new Date().toISOString().slice(0, 10));
 
-    const receiptNo = options.receiptNo || `RR-REC/${booking.booking_id}`;
+    const receiptNo = options.receiptNo || `UHH-REC/${booking.booking_id}`;
     const liveNotesInput = (typeof document !== 'undefined') ? document.getElementById('receiptCustomNotesInput') : null;
     const rawNotes = options.customNotes !== undefined ? options.customNotes : (liveNotesInput ? liveNotesInput.value : (booking.notes || ''));
     const customNotes = cleanNotes(rawNotes);
@@ -353,13 +418,13 @@ window.BOOKING_RECEIPT_ENGINE = (function() {
     const wordsPaid = numToWords(paidAmount);
     const wordsBalance = balanceDue > 0 ? numToWords(balanceDue) : '';
 
-    let logoSrc = 'assets/logo.svg';
+    let logoSrc = 'assets/logo.png';
     try {
-      logoSrc = new URL('assets/logo.svg', window.location.href).href;
+      logoSrc = new URL('assets/logo.png', window.location.href).href;
     } catch(e) {}
 
     return `
-      <div class="uhh-receipt-container" style="background:#fff;color:#0F172A;font-family:'Inter',system-ui,-apple-system,BlinkMacSystemFont,sans-serif;padding:12px 16px;max-width:760px;margin:0 auto;box-sizing:border-box;page-break-inside:avoid;break-inside:avoid;line-height:1.35;font-size:10.5px;">
+      <div class="uhh-receipt-container" style="background:#fff;color:#0F172A;font-family:'Inter',system-ui,-apple-system,BlinkMacSystemFont,sans-serif;padding:12px 16px;max-width:760px;margin:0 auto;box-sizing:border-box;page-break-inside:auto;break-inside:auto;line-height:1.35;font-size:10.5px;">
         
         <!-- Header Strip -->
         <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1.5px solid #0F172A;padding-bottom:6px;margin-bottom:6px;gap:12px;">
@@ -388,7 +453,7 @@ window.BOOKING_RECEIPT_ENGINE = (function() {
             <div style="margin-top:3px;font-size:9.5px;line-height:1.4;">
               <span style="color:#64748B;">Receipt No:</span> <strong style="color:#0F172A;">${escapeHtml(receiptNo)}</strong> &nbsp;|&nbsp;
               <span style="color:#64748B;">Date:</span> <strong>${todayStr}</strong><br>
-              <span style="color:#64748B;">Booking ID:</span> <strong style="color:#92400E;">${escapeHtml(booking.booking_id)}</strong>
+              <span style="color:#64748B;">Booking ID:</span> <strong style="color:#0284C7;">${escapeHtml(booking.booking_id)}</strong>
             </div>
           </div>
         </div>
@@ -433,7 +498,7 @@ window.BOOKING_RECEIPT_ENGINE = (function() {
               ${escapeHtml(booking.guest_name || 'Valued Guest')}
             </div>
             <div style="font-size:10px;color:#334155;line-height:1.5;">
-              📱 Phone: <strong>${escapeHtml(booking.phone || 'N/A')}</strong> &nbsp;|&nbsp; 👥 Guests: <strong>${booking.guests || 1} Person${(booking.guests || 1) > 1 ? 's' : ''}</strong>${(booking.pets || booking.pet_count || ((booking.notes||'').match(/\[PETS?:\s*(\d+)\]/i)?.[1])) > 0 ? ` &nbsp;|&nbsp; 🐾 Pets: <strong>${(booking.pets || booking.pet_count || ((booking.notes||'').match(/\[PETS?:\s*(\d+)\]/i)?.[1]))} Pet</strong>` : ''}<br>
+              📱 Phone: <strong>${escapeHtml(booking.phone || 'N/A')}</strong> &nbsp;|&nbsp; 👥 Guests: <strong>${booking.guests || 1} Person${(booking.guests || 1) > 1 ? 's' : ''}</strong><br>
               ${booking.booked_by ? `✍️ Booked By: <strong>${escapeHtml(booking.booked_by)}</strong> &nbsp;|&nbsp; ` : ''}
               ${booking.created_at ? `🕒 Booked On: <strong>${formatDateTime(booking.created_at)}</strong> &nbsp;|&nbsp; ` : ''}
               ${booking.id_proof_type ? `🪪 ID Type: <strong>${escapeHtml(booking.id_proof_type)}</strong>` : ''}
@@ -449,7 +514,7 @@ window.BOOKING_RECEIPT_ENGINE = (function() {
               ${escapeHtml(propName)}${escapeHtml(unitNo)}
             </div>
             <div style="font-size:10px;color:#334155;line-height:1.5;">
-              📍 <strong>${escapeHtml(address)}</strong> ${mapLink ? `<a href="${mapLink}" target="_blank" style="color:#92400E;text-decoration:none;font-weight:700;">[📍 Map]</a>` : ''}<br>
+              📍 <strong>${escapeHtml(address)}</strong> ${mapLink ? `<a href="${mapLink}" target="_blank" style="color:#0284C7;text-decoration:none;font-weight:700;">[📍 Map]</a>` : ''}<br>
               📅 <strong>${checkInDate}</strong> (${checkInTime}) → <strong>${checkOutDate}</strong> (${checkOutTime}) · <strong>${nights}N</strong>
             </div>
           </div>
@@ -488,7 +553,7 @@ window.BOOKING_RECEIPT_ENGINE = (function() {
                 <div style="font-size:9px;font-weight:800;color:#0369A1;text-transform:uppercase;margin-bottom:1px;">
                   🛡️ Security Deposit
                 </div>
-                <div style="font-size:15px;font-weight:900;color:#92400E;">
+                <div style="font-size:15px;font-weight:900;color:#0284C7;">
                   ₹${secAmount.toLocaleString('en-IN')}
                 </div>
                 <div style="font-size:8.5px;color:#0369A1;font-weight:700;">
@@ -548,9 +613,9 @@ window.BOOKING_RECEIPT_ENGINE = (function() {
                     <td style="padding:3px 4px;font-weight:700;color:#0369A1;">
                       🛡️ Refundable Security Deposit (वापसी योग्य सुरक्षा राशि)
                     </td>
-                    <td style="padding:3px 4px;text-align:center;color:#92400E;font-weight:700;">Security Deposit</td>
+                    <td style="padding:3px 4px;text-align:center;color:#0284C7;font-weight:700;">Security Deposit</td>
                     <td style="padding:3px 4px;text-align:center;"><span style="background:#DCFCE7;color:#166534;padding:1px 5px;border-radius:3px;font-weight:800;font-size:8px;">Yes (100%)</span></td>
-                    <td style="padding:3px 4px;text-align:right;font-weight:900;color:#92400E;">₹${secAmount.toLocaleString('en-IN')}</td>
+                    <td style="padding:3px 4px;text-align:right;font-weight:900;color:#0284C7;">₹${secAmount.toLocaleString('en-IN')}</td>
                   </tr>
                   <tr style="background:#F1F5F9;font-weight:800;">
                     <td colspan="3" style="padding:3px 4px;text-align:right;color:#475569;font-size:8.5px;text-transform:uppercase;">
@@ -586,7 +651,7 @@ window.BOOKING_RECEIPT_ENGINE = (function() {
                       <td style="padding:2px 4px;font-weight:700;">${(p.paid_at || p.created_at) ? formatDateTime(p.paid_at || p.created_at) : formatDate(p.payment_date)}</td>
                       <td style="padding:2px 4px;"><span style="background:#E2E8F0;padding:1px 4px;border-radius:3px;font-size:8.5px;font-weight:700;">${escapeHtml(p.payment_mode || 'Direct')}</span></td>
                       <td style="padding:2px 4px;color:#475569;">${escapeHtml(p.notes || '-')}</td>
-                      <td style="padding:2px 4px;color:#475569;">${escapeHtml(p.received_by || 'Roost & Rest')}</td>
+                      <td style="padding:2px 4px;color:#475569;">${escapeHtml(p.received_by || 'UHH Team')}</td>
                       <td style="padding:2px 4px;text-align:right;font-weight:900;color:#059669;">₹${Number(p.amount || 0).toLocaleString('en-IN')}</td>
                     </tr>
                   `).join('')}
@@ -601,7 +666,7 @@ window.BOOKING_RECEIPT_ENGINE = (function() {
             <!-- Words Summary -->
             <div style="padding:3px 6px;background:#F8FAFC;border:1px dashed #CBD5E1;border-radius:4px;font-size:9px;color:#334155;line-height:1.4;">
               <strong>Advance Paid in Words:</strong> ${wordsPaid} &nbsp;|&nbsp;
-              ${secAmount > 0 ? `<strong>Security Deposit:</strong> <span style="color:#92400E;font-weight:700;">${numToWords(secAmount)}</span> (${secStatus === 'collected' ? 'Held' : 'Pending'}) &nbsp;|&nbsp; ` : ''}
+              ${secAmount > 0 ? `<strong>Security Deposit:</strong> <span style="color:#0284C7;font-weight:700;">${numToWords(secAmount)}</span> (${secStatus === 'collected' ? 'Held' : 'Pending'}) &nbsp;|&nbsp; ` : ''}
               ${balanceDue > 0 ? `<strong>Remaining Balance:</strong> <span style="color:#DC2626;font-weight:700;">${wordsBalance}</span> (Due at Check-in)` : '<strong>Status:</strong> <span style="color:#059669;font-weight:700;">Full payment received with thanks!</span>'}
             </div>
 
@@ -612,7 +677,7 @@ window.BOOKING_RECEIPT_ENGINE = (function() {
         <!-- 📞 Management & Support Contacts Strip -->
         <div style="border:1px solid #E2E8F0;border-radius:5px;padding:3px 8px;background:#F8FAFC;margin-bottom:5px;display:flex;justify-content:space-between;align-items:center;font-size:9px;flex-wrap:wrap;gap:4px;">
           <div>
-            👑 <strong>Owner, Director &amp; 24x7 Helpline:</strong>
+            👑 <strong>Company Owners &amp; Directors:</strong>
           </div>
           <div>
             ${CO.owners.map(o => `<strong>${o.name}:</strong> 📞 <a href="tel:${o.phone.replace(/[^0-9+]/g,'')}" style="color:#0F172A;text-decoration:none;font-weight:700;">${o.phone}</a>`).join(' &nbsp;|&nbsp; ')}
@@ -640,8 +705,8 @@ window.BOOKING_RECEIPT_ENGINE = (function() {
         <!-- Signature & Seal -->
         <div style="display:flex;justify-content:space-between;align-items:flex-end;padding-top:3px;border-top:1px solid #CBD5E1;">
           <div style="font-size:8px;color:#94A3B8;line-height:1.35;">
-            <strong style="color:#475569;">${CO.name}</strong> (Prop. ${CO.legalName})<br>
-            GSTIN: ${CO.gstin} · PAN: ${CO.pan} · Website: <a href="https://${CO.web}" style="color:#64748B;text-decoration:none;">${CO.web}</a>
+            <strong style="color:#475569;">${CO.name}</strong><br>
+            CIN: ${CO.cin} · PAN: ${CO.pan} · Website: <a href="https://${CO.web}" style="color:#64748B;text-decoration:none;">${CO.web}</a>
           </div>
 
           <div style="text-align:right;">
@@ -699,7 +764,7 @@ Thank you for choosing *Roost And Rest Stays*. Your direct reservation has been 
 
 📅 *Check-in:* ${checkInDate} at ${checkInTime}
 📅 *Check-out:* ${checkOutDate} at ${checkOutTime}
-🌙 *Duration:* ${nights} Night(s) · ${booking.guests || 1} Guest(s)${(booking.pets || booking.pet_count || ((booking.notes||'').match(/\[PETS?:\s*(\d+)\]/i)?.[1])) > 0 ? ` · 🐾 ${(booking.pets || booking.pet_count || ((booking.notes||'').match(/\[PETS?:\s*(\d+)\]/i)?.[1]))} Pet(s)` : ''}
+🌙 *Duration:* ${nights} Night(s) · ${booking.guests || 1} Guest(s)
 
 💰 *PAYMENT BREAKDOWN:*
 ━━━━━━━━━━━━━━━━━━━━
@@ -710,7 +775,8 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
 ▪️ *Balance Due:* ₹${balanceDue.toLocaleString('en-IN')} ${balanceDue > 0 ? '⚠️ (Payable at Check-in)' : '✅ (Fully Cleared)'}
 ━━━━━━━━━━━━━━━━━━━━${secAmount > 0 ? `\n🛡️ *Security Deposit Policy:* ₹${secAmount.toLocaleString('en-IN')} is 100% refundable at check-out post room & inventory inspection.\n` : ''}${payHistoryText}${customNotes ? `\n\n📝 *Special Request & Notes:* ${customNotes}` : ''}
 
-👑 *Company Owner, Director & Helpline:*
+👑 *Company Owners / Directors:*
+• Mr. Shahanshah: +91 94500 55554
 • Mr. Anwar Ahmad: +91 9807486555
 
 📋 *Key Check-in Instructions:*
@@ -732,7 +798,7 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
       .replace(/^[_\-]+|[_\-]+$/g, '');
   }
 
-  // Helper: PDF / Document title as requested: Roost Receipt — Guest — Room (Date)
+  // Helper: PDF / Document title as requested: UHHS Receipt — Guest — Room (Date)
   function getReceiptDocTitle(booking) {
     const guest = (booking?.guest_name || 'Guest').trim();
     const room = (booking?.rooms?.nickname || booking?.rooms?.unit_no || booking?.room_id || '').trim();
@@ -815,7 +881,7 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
         <style>
           @page {
             size: A4 portrait;
-            margin: 0 !important; /* Suppresses browser default URL/headers/footers */
+            margin: 8mm 10mm 8mm 10mm !important;
           }
           * {
             box-sizing: border-box;
@@ -828,33 +894,56 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
             background: #ffffff !important;
             color: #0F172A !important;
             font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            width: 210mm !important;
-            min-height: 297mm !important;
+            width: 100% !important;
+            min-height: auto !important;
             -webkit-font-smoothing: antialiased;
             text-rendering: geometricPrecision;
           }
           
-          /* Master Container for A4 Fit */
+          /* Master Container for A4 Fit & Natural Multi-Page Pagination */
           .uhh-receipt-container, .invoice-doc {
-            width: 210mm !important;
+            width: 100% !important;
             max-width: 210mm !important;
-            min-height: 295mm !important;
-            max-height: 297mm !important;
+            min-height: auto !important;
+            max-height: none !important;
             box-sizing: border-box !important;
             margin: 0 auto !important;
-            padding: 12mm 14mm 10mm 14mm !important;
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: space-between !important;
+            padding: 4mm 6mm !important;
+            display: block !important;
             border: none !important;
             box-shadow: none !important;
             border-radius: 0 !important;
             background: #ffffff !important;
+            page-break-inside: auto !important;
+            break-inside: auto !important;
+            overflow: visible !important;
+          }
+
+          /* Keep Table Rows and Metric Cards from breaking in half */
+          .uhh-receipt-container table {
+            width: 100% !important;
+            page-break-inside: auto !important;
+            break-inside: auto !important;
+          }
+          .uhh-receipt-container tr {
             page-break-inside: avoid !important;
-            page-break-after: avoid !important;
             break-inside: avoid !important;
-            break-after: avoid !important;
-            overflow: hidden !important;
+          }
+          .uhh-receipt-container thead {
+            display: table-header-group !important;
+          }
+          .uhh-receipt-container tfoot {
+            display: table-footer-group !important;
+          }
+          .uhh-receipt-container > div {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .uhh-receipt-container div[style*="border:1px solid #0F172A"],
+          .uhh-receipt-container div[style*="border: 1px solid #0F172A"],
+          .uhh-receipt-container div[style*="border:1.5px solid #0F172A"] {
+            page-break-inside: auto !important;
+            break-inside: auto !important;
           }
 
           /* Proportional A4 Letterhead Scaling */
@@ -990,22 +1079,23 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
           @media print {
             @page {
               size: A4 portrait;
-              margin: 0 !important;
+              margin: 8mm 10mm 8mm 10mm !important;
             }
             html, body {
-              width: 210mm !important;
-              height: 297mm !important;
+              width: 100% !important;
+              height: auto !important;
+              min-height: auto !important;
               margin: 0 !important;
               padding: 0 !important;
-              overflow: hidden !important;
+              overflow: visible !important;
             }
             .uhh-receipt-container {
-              width: 210mm !important;
-              height: 297mm !important;
-              max-height: 297mm !important;
-              overflow: hidden !important;
-              page-break-after: avoid !important;
-              break-after: avoid !important;
+              width: 100% !important;
+              height: auto !important;
+              max-height: none !important;
+              overflow: visible !important;
+              page-break-after: auto !important;
+              break-after: auto !important;
             }
           }
         </style>
@@ -1148,11 +1238,11 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
     const customNotes = cleanNotes(rawNotes);
     const bookedBy = isMulti ? (data.primaryBooking?.booked_by || '') : (data.booking?.booked_by || '');
 
-    const receiptNo = isMulti ? `RR-GRP/${data.stayGroupId || 'GROUP'}` : `RR-REC/${data.booking?.booking_id || 'SLIP'}`;
+    const receiptNo = isMulti ? `UHH-GRP/${data.stayGroupId || 'GROUP'}` : `UHH-REC/${data.booking?.booking_id || 'SLIP'}`;
     const todayStr = formatDate(new Date().toISOString().slice(0, 10));
 
-    let logoSrc = 'assets/logo.svg';
-    try { logoSrc = new URL('assets/logo.svg', window.location.href).href; } catch(e) {}
+    let logoSrc = 'assets/logo.png';
+    try { logoSrc = new URL('assets/logo.png', window.location.href).href; } catch(e) {}
 
     // Status Styling
     let statusText = 'FULL PAYMENT SETTLED';
@@ -1185,53 +1275,114 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
     let propertiesHTML = '';
     if (isMulti) {
       const bList = data.bookings || [];
-      propertiesHTML = bList.map((b, idx) => {
-        const room = b.rooms || {};
-        const pName = room.nickname || room.property_name || b.room_id || 'Homestay';
-        const unit = room.unit_no ? ` (${room.unit_no})` : '';
-        const address = room.address || 'Lucknow, Uttar Pradesh';
-        const n = calcNights(b.check_in, b.check_out);
-        const ci = formatDate(b.check_in);
-        const co = formatDate(b.check_out);
-        const cit = formatTime(b.check_in_time || '14:00');
-        const cot = formatTime(b.check_out_time || '11:00');
-        const amt = Number(b.total_amount || 0);
+      if (bList.length <= 6) {
+        // 1-6 properties: Full detailed spacious cards (fits mobile beautifully)
+        propertiesHTML = bList.map((b, idx) => {
+          const room = b.rooms || {};
+          const pName = room.nickname || room.property_name || b.room_id || 'Homestay';
+          const unit = room.unit_no ? ` (${room.unit_no})` : '';
+          const address = room.address || 'Lucknow, Uttar Pradesh';
+          const n = calcNights(b.check_in, b.check_out);
+          const ci = formatDate(b.check_in);
+          const co = formatDate(b.check_out);
+          const cit = formatTime(b.check_in_time || '14:00');
+          const cot = formatTime(b.check_out_time || '11:00');
+          const amt = Number(b.total_amount || 0);
 
-        return `
-          <div style="background:#FFFFFF;border:1.5px solid #E2E8F0;border-radius:12px;padding:12px 14px;margin-bottom:10px;box-shadow:0 2px 4px rgba(0,0,0,0.02);">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px;">
-              <div>
-                <div style="font-size:10.5px;font-weight:800;color:#B45309;text-transform:uppercase;letter-spacing:0.5px;">Homestay #${idx + 1}</div>
-                <div style="font-size:16px;font-weight:900;color:#0F172A;line-height:1.2;">${escapeHtml(pName)}${escapeHtml(unit)}</div>
-                <div style="font-size:11.5px;color:#64748B;margin-top:2px;">📍 ${escapeHtml(address)}</div>
+          return `
+            <div style="background:#FFFFFF;border:1.5px solid #CBD5E1;border-radius:12px;padding:12px 14px;margin-bottom:10px;box-shadow:0 2px 4px rgba(0,0,0,0.02);">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px;">
+                <div>
+                  <div style="font-size:10.5px;font-weight:800;color:#B45309;text-transform:uppercase;letter-spacing:0.5px;">Homestay #${idx + 1}</div>
+                  <div style="font-size:16px;font-weight:900;color:#0F172A;line-height:1.2;">${escapeHtml(pName)}${escapeHtml(unit)}</div>
+                  <div style="font-size:11.5px;color:#64748B;margin-top:2px;">📍 ${escapeHtml(address)}</div>
+                </div>
+                <div style="text-align:right;">
+                  <div style="font-size:17px;font-weight:900;color:#059669;">₹${amt.toLocaleString('en-IN')}</div>
+                  <div style="font-size:10.5px;color:#64748B;font-family:monospace;">${escapeHtml(b.booking_id)}</div>
+                </div>
               </div>
-              <div style="text-align:right;">
-                <div style="font-size:16px;font-weight:900;color:#0F172A;">₹${amt.toLocaleString('en-IN')}</div>
-                <div style="font-size:10.5px;color:#64748B;font-family:monospace;">${escapeHtml(b.booking_id)}</div>
+
+              <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+                <div>
+                  <div style="font-size:10px;color:#64748B;font-weight:700;text-transform:uppercase;">Check-In</div>
+                  <div style="font-size:13px;font-weight:800;color:#0F172A;">${ci}</div>
+                  <div style="font-size:11px;color:#475569;font-weight:600;">⏰ ${cit}</div>
+                </div>
+                <div style="text-align:center;color:#94A3B8;font-size:15px;font-weight:bold;">→</div>
+                <div>
+                  <div style="font-size:10px;color:#64748B;font-weight:700;text-transform:uppercase;">Check-Out</div>
+                  <div style="font-size:13px;font-weight:800;color:#0F172A;">${co}</div>
+                  <div style="font-size:11px;color:#475569;font-weight:600;">⏰ ${cot}</div>
+                </div>
+                <div style="border-left:1px dashed #CBD5E1;padding-left:10px;">
+                  <div style="font-size:10px;color:#64748B;font-weight:700;text-transform:uppercase;">Stay</div>
+                  <div style="font-size:13px;font-weight:800;color:#4F46E5;">${n} Night${n > 1 ? 's' : ''}</div>
+                  <div style="font-size:11px;color:#475569;font-weight:600;">👥 ${b.guests || 1} Guests</div>
+                </div>
               </div>
             </div>
+          `;
+        }).join('') + (bList.length > 1 ? `
+          <div style="background:#F1F5F9;border:1.5px solid #0F172A;border-radius:10px;padding:9px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;font-weight:900;">
+            <span style="font-size:11.5px;color:#0F172A;text-transform:uppercase;letter-spacing:0.5px;">TOTAL COMBINED STAY (${bList.length} HOMESTAYS):</span>
+            <span style="font-size:17px;color:#059669;">₹${totalAmount.toLocaleString('en-IN')}</span>
+          </div>
+        ` : '');
+      } else {
+        // 3+ properties (e.g. 5 or 10 Homestays): High-Density Allocation Matrix (perfect for Mobile & WhatsApp!)
+        propertiesHTML = `
+          <div style="border:1.5px solid #0F172A;border-radius:10px;overflow:hidden;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,0.04);">
+            <div style="background:#0F172A;color:#FFFFFF;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-size:11px;font-weight:900;letter-spacing:0.5px;">🏠 ALLOCATED HOMESTAYS (${bList.length} PROPERTIES)</span>
+              <span style="font-size:10px;color:#94A3B8;font-weight:700;">ALL TARIFFS IN INR</span>
+            </div>
+            <div style="display:flex;flex-direction:column;">
+              ${bList.map((b, idx) => {
+                const room = b.rooms || {};
+                const pName = room.nickname || room.property_name || b.room_id || 'Homestay';
+                const unit = room.unit_no ? ` (${room.unit_no})` : '';
+                const ci = formatDate(b.check_in);
+                const co = formatDate(b.check_out);
+                const cit = formatTime(b.check_in_time || '14:00');
+                const cot = formatTime(b.check_out_time || '11:00');
+                const n = calcNights(b.check_in, b.check_out);
+                const amt = Number(b.total_amount || 0);
 
-            <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-              <div>
-                <div style="font-size:10px;color:#64748B;font-weight:700;text-transform:uppercase;">Check-In</div>
-                <div style="font-size:13px;font-weight:800;color:#0F172A;">${ci}</div>
-                <div style="font-size:11px;color:#475569;font-weight:600;">⏰ ${cit}</div>
-              </div>
-              <div style="text-align:center;color:#94A3B8;font-size:15px;font-weight:bold;">→</div>
-              <div>
-                <div style="font-size:10px;color:#64748B;font-weight:700;text-transform:uppercase;">Check-Out</div>
-                <div style="font-size:13px;font-weight:800;color:#0F172A;">${co}</div>
-                <div style="font-size:11px;color:#475569;font-weight:600;">⏰ ${cot}</div>
-              </div>
-              <div style="border-left:1px dashed #CBD5E1;padding-left:10px;">
-                <div style="font-size:10px;color:#64748B;font-weight:700;text-transform:uppercase;">Stay</div>
-                <div style="font-size:13px;font-weight:800;color:#4F46E5;">${n} Night${n > 1 ? 's' : ''}</div>
-                <div style="font-size:11px;color:#475569;font-weight:600;">👥 ${b.guests || 1} Guests</div>
-              </div>
+                return `
+                  <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border-bottom:1px solid #E2E8F0;background:${idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC'};gap:10px;">
+                    <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+                      <div style="background:#0F172A;color:#fff;font-size:10.5px;font-weight:900;width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                        ${String(idx + 1).padStart(2, '0')}
+                      </div>
+                      <div style="min-width:0;flex:1;">
+                        <div style="font-size:14px;font-weight:900;color:#0F172A;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                          ${escapeHtml(pName)}${escapeHtml(unit)}
+                        </div>
+                        <div style="font-size:11px;color:#475569;margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                          <span>📅 <strong>${ci}</strong> (${cit}) → <strong>${co}</strong> (${cot})</span>
+                          <span style="color:#CBD5E1;">·</span>
+                          <span>🌙 <strong>${n}N</strong></span>
+                          <span style="color:#CBD5E1;">·</span>
+                          <span>👥 ${b.guests || 1} Guests</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div style="text-align:right;flex-shrink:0;padding-left:6px;">
+                      <div style="font-size:15px;font-weight:900;color:#059669;">₹${amt.toLocaleString('en-IN')}</div>
+                      <div style="font-size:10px;color:#64748B;font-family:monospace;">#${escapeHtml(b.booking_id.slice(-6))}</div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            <div style="background:#F1F5F9;border-top:1.5px solid #0F172A;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;font-weight:900;">
+              <span style="font-size:11.5px;color:#0F172A;text-transform:uppercase;letter-spacing:0.3px;">TOTAL COMBINED TARIFF (${bList.length} HOMESTAYS):</span>
+              <span style="font-size:16px;color:#0F172A;">₹${totalAmount.toLocaleString('en-IN')}</span>
             </div>
           </div>
         `;
-      }).join('');
+      }
     } else {
       const b = data.booking || {};
       const room = b.rooms || {};
@@ -1281,8 +1432,9 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
     }
 
     return `
-      <div id="uhhMobileSlipCard" style="width:100%;max-width:480px;background:#FFFFFF;color:#0F172A;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;padding:20px 18px;border-radius:14px;box-sizing:border-box;line-height:1.4;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:geometricPrecision;font-variant-numeric:tabular-nums;border:2px solid #0F172A;margin:0 auto;">
+      <div id="uhhMobileSlipCard" style="width:640px;max-width:640px;min-height:1024px;background:#FFFFFF;color:#0F172A;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;padding:22px 20px;border-radius:14px;box-sizing:border-box;line-height:1.4;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:geometricPrecision;font-variant-numeric:tabular-nums;border:2px solid #0F172A;margin:0 auto;display:flex;flex-direction:column;justify-content:space-between;">
         
+        <div>
         <!-- Header Strip -->
         <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #E2E8F0;padding-bottom:12px;margin-bottom:10px;gap:10px;">
           <div style="display:flex;align-items:center;gap:12px;">
@@ -1376,7 +1528,7 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
             ${secAmount > 0 ? `
               <div style="padding:10px 4px;border-right:1px solid #CBD5E1;background:#F0F9FF;">
                 <div style="font-size:9.5px;font-weight:900;color:#0369A1;text-transform:uppercase;">🛡️ Deposit</div>
-                <div style="font-size:16px;font-weight:900;color:#92400E;margin-top:2px;">₹${secAmount.toLocaleString('en-IN')}</div>
+                <div style="font-size:16px;font-weight:900;color:#0284C7;margin-top:2px;">₹${secAmount.toLocaleString('en-IN')}</div>
               </div>
             ` : ''}
             <div style="padding:10px 4px;border-right:1px solid #CBD5E1;background:#F0FDF4;">
@@ -1414,9 +1566,13 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
           ${secAmount > 0 ? `
             <div style="padding:7px 12px;background:#F0F9FF;border-top:1px dashed #BAE6FD;font-size:11px;display:flex;justify-content:space-between;align-items:center;">
               <span style="color:#0369A1;font-weight:700;">Total Stay + Security Deposit:</span>
-              <strong style="color:#92400E;font-size:12.5px;">₹${(totalAmount + secAmount).toLocaleString('en-IN')}</strong>
+              <strong style="color:#0284C7;font-size:12.5px;">₹${(totalAmount + secAmount).toLocaleString('en-IN')}</strong>
             </div>
           ` : ''}
+          <div style="padding:8px 12px;background:#F8FAFC;border-top:1px dashed #CBD5E1;font-size:11px;color:#475569;line-height:1.45;">
+            <strong>Advance Paid:</strong> <span style="color:#059669;font-weight:800;">${numToWords(paidAmount)}</span>
+            ${balanceDue > 0 ? ` &nbsp;|&nbsp; <strong>Balance Due:</strong> <span style="color:#DC2626;font-weight:800;">${numToWords(balanceDue)}</span> <span style="color:#64748B;">(Due at Check-in)</span>` : ' &nbsp;|&nbsp; <span style="color:#059669;font-weight:800;">✅ Full Payment Cleared</span>'}
+          </div>
         </div>
 
         <!-- Custom Notes Banner (If any) -->
@@ -1425,43 +1581,227 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
             <strong style="font-size:12.5px;color:#78350F;">📝 Special Note:</strong> <span style="font-weight:700;color:#0F172A;">${escapeHtml(customNotes)}</span>
           </div>
         ` : ''}
-
-        <!-- Support Strip -->
-        <div style="background:#F8FAFC;border:1.5px solid #CBD5E1;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:11.5px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-          <div>
-            👑 <strong>Director &amp; Owner:</strong> Mr. Anwar Ahmad
-          </div>
-          <div>
-            📞 <strong>Helpline:</strong> <a href="tel:+919807486555" style="color:#0F172A;text-decoration:none;font-weight:900;">+91 9807486555</a>
-          </div>
         </div>
 
-        <!-- Compact Guidelines -->
-        <div style="background:#F8FAFC;border:1.5px solid #CBD5E1;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:10.5px;color:#334155;line-height:1.4;">
-          <div style="font-weight:900;color:#0F172A;margin-bottom:3px;text-transform:uppercase;">📋 Important Stay Guidelines:</div>
-          • Original Govt Photo ID (Aadhaar / Passport / DL) mandatory at check-in.<br>
-          • Check-in: 02:00 PM | Check-out: 11:00 AM.<br>
-          • Quiet hours post 11:00 PM. No loud music.<br>
-          • Remaining balance must be settled before key handover.<br>
-          ${secAmount > 0 ? `• <strong>Security Deposit:</strong> Refundable deposit of ₹${secAmount.toLocaleString('en-IN')} is returned promptly at check-out via UPI/Cash post room inspection.<br>` : ''}
-        </div>
-
-        <!-- Footer Signature & Stamp -->
-        <div style="display:flex;justify-content:space-between;align-items:flex-end;border-top:1.5px solid #0F172A;padding-top:8px;">
-          <div style="font-size:10px;color:#64748B;line-height:1.35;">
-            <strong style="color:#0F172A;">${CO.name}</strong> (Prop. ${CO.legalName})<br>
-            GSTIN: ${CO.gstin} · PAN: ${CO.pan}<br>
-            Website: ${CO.web}
+        <!-- Pinned Bottom Section (Guaranteed Vertical Pass Framing) -->
+        <div style="margin-top:14px;">
+          <!-- Support Strip -->
+          <div style="background:#F8FAFC;border:1.5px solid #CBD5E1;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:11.5px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+            <div>
+              👑 <strong>Director / Owner:</strong> Shahanshah<br>
+              📞 <a href="tel:+919450055554" style="color:#0F172A;text-decoration:none;font-weight:900;">+91 94500 55554</a>
+            </div>
+            <div>
+              👑 <strong>Proprietor / Owner:</strong> Anwar Ahmad<br>
+              📞 <a href="tel:+918299600709" style="color:#0F172A;text-decoration:none;font-weight:900;">+91 82996 00709</a>
+            </div>
           </div>
-          <div style="text-align:right;">
-            <img src="${getSignatureStampSrc()}" alt="Signature" style="height:36px;max-width:130px;object-fit:contain;margin-bottom:-4px;margin-left:auto;display:block;" />
-            <div style="border-bottom:1px dashed #CBD5E1;width:120px;margin-left:auto;height:1px;"></div>
-            <div style="font-size:9.5px;color:#475569;margin-top:2px;font-weight:700;">Authorised Signatory</div>
+
+          <!-- Compact Guidelines -->
+          <div style="background:#F8FAFC;border:1.5px solid #CBD5E1;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:10.5px;color:#334155;line-height:1.4;">
+            <div style="font-weight:900;color:#0F172A;margin-bottom:3px;text-transform:uppercase;">📋 Important Stay Guidelines:</div>
+            • Original Govt Photo ID (Aadhaar / Passport / DL) mandatory at check-in.<br>
+            • Check-in: 02:00 PM | Check-out: 11:00 AM.<br>
+            • Quiet hours post 11:00 PM. No loud music.<br>
+            • Remaining balance must be settled before key handover.<br>
+            ${secAmount > 0 ? `• <strong>Security Deposit:</strong> Refundable deposit of ₹${secAmount.toLocaleString('en-IN')} is returned promptly at check-out via UPI/Cash post room inspection.<br>` : ''}
+          </div>
+
+          <!-- Footer Signature & Stamp -->
+          <div style="display:flex;justify-content:space-between;align-items:flex-end;border-top:1.5px solid #0F172A;padding-top:8px;">
+            <div style="font-size:10px;color:#64748B;line-height:1.35;">
+              <strong style="color:#0F172A;">${CO.name}</strong><br>
+              CIN: ${CO.cin} · PAN: ${CO.pan}<br>
+              Website: ${CO.web}
+            </div>
+            <div style="text-align:right;">
+              <img src="${getSignatureStampSrc()}" alt="Signature" style="height:36px;max-width:130px;object-fit:contain;margin-bottom:-4px;margin-left:auto;display:block;" />
+              <div style="border-bottom:1px dashed #CBD5E1;width:120px;margin-left:auto;height:1px;"></div>
+              <div style="font-size:9.5px;color:#475569;margin-top:2px;font-weight:700;">Authorised Signatory</div>
+            </div>
           </div>
         </div>
 
       </div>
     `;
+  }
+
+  // 🌟 ULTRA HD 500 DPI PNG DIRECT DOWNLOAD HELPER
+  function setPngDpi(blobBuffer, dpi) {
+    const ppm = Math.round(dpi / 0.0254);
+    const physChunk = new Uint8Array(21);
+    const view = new DataView(physChunk.buffer);
+    view.setUint32(0, 9); // length: 9 bytes
+    physChunk[4] = 0x70; physChunk[5] = 0x48; physChunk[6] = 0x59; physChunk[7] = 0x73; // pHYs
+    view.setUint32(8, ppm);
+    view.setUint32(12, ppm);
+    physChunk[16] = 1; // unit: meter
+    
+    let crc = 0xFFFFFFFF;
+    for (let i = 4; i < 17; i++) {
+      let byte = physChunk[i];
+      crc ^= byte;
+      for (let j = 0; j < 8; j++) {
+        crc = (crc >>> 1) ^ (-(crc & 1) & 0xEDB88320);
+      }
+    }
+    view.setUint32(17, (crc ^ 0xFFFFFFFF) >>> 0);
+    
+    const result = new Uint8Array(blobBuffer.length + 21);
+    result.set(blobBuffer.subarray(0, 33), 0);
+    result.set(physChunk, 33);
+    result.set(blobBuffer.subarray(33), 33 + 21);
+    return result;
+  }
+
+  async function downloadReceiptPNG(elementId, filename = 'Payment_Slip_Combined', receiptData = null) {
+    const el = document.getElementById(elementId);
+    if (!el && !receiptData && !window._activeMultiReceiptData && !window._activeSingleReceiptData) {
+      alert('Receipt content not found.');
+      return;
+    }
+
+    try {
+      if (!window.html2canvas) {
+        await ensureHtml2Canvas();
+      }
+    } catch(e) {
+      console.warn('ensureHtml2Canvas warning:', e);
+    }
+
+    if (!window.html2canvas) {
+      alert('Could not initialize image renderer. Please reload the page.');
+      return;
+    }
+
+    if (window.fsn?.info) {
+      fsn.info('Rendering Mobile Receipt', '📥 Generating ultra-crisp mobile pass PNG...');
+    }
+
+    const data = receiptData || window._activeMultiReceiptData || window._activeSingleReceiptData || null;
+
+    let tempWrapper = null;
+    try {
+      let captureEl = null;
+      const captureWidth = 640;
+
+      if (data) {
+        tempWrapper = document.createElement('div');
+        tempWrapper.id = 'uhh_download_receipt_render_wrapper';
+        tempWrapper.style.position = 'fixed';
+        tempWrapper.style.left = '-9999px';
+        tempWrapper.style.top = '0';
+        tempWrapper.style.width = '640px';
+        tempWrapper.style.maxWidth = '640px';
+        tempWrapper.style.minHeight = '1024px';
+        tempWrapper.style.boxSizing = 'border-box';
+        tempWrapper.style.zIndex = '-99999';
+        tempWrapper.style.background = '#ffffff';
+        tempWrapper.innerHTML = buildMobileSlipCardHTML(data);
+        document.body.appendChild(tempWrapper);
+        captureEl = tempWrapper.firstElementChild || tempWrapper;
+      } else if (el) {
+        const target = el.querySelector('#uhhMobileSlipCard') || el.querySelector('.uhh-receipt-container') || el;
+        tempWrapper = target.cloneNode(true);
+        tempWrapper.id = 'uhh_download_receipt_render_wrapper';
+        tempWrapper.style.position = 'fixed';
+        tempWrapper.style.left = '-9999px';
+        tempWrapper.style.top = '0';
+        tempWrapper.style.width = '640px';
+        tempWrapper.style.maxWidth = '640px';
+        tempWrapper.style.minHeight = '1024px';
+        tempWrapper.style.boxSizing = 'border-box';
+        tempWrapper.style.zIndex = '-99999';
+        tempWrapper.style.background = '#ffffff';
+        document.body.appendChild(tempWrapper);
+        captureEl = tempWrapper;
+      }
+
+      if (!captureEl) throw new Error('Target receipt element not found.');
+
+      // Wait for all images in captureEl to be ready
+      const imgs = Array.from(captureEl.querySelectorAll('img'));
+      await Promise.all(imgs.map(img => {
+        if (img.complete && img.naturalHeight !== 0) return Promise.resolve();
+        return new Promise(res => {
+          img.onload = res;
+          img.onerror = res;
+          setTimeout(res, 300);
+        });
+      }));
+
+      await new Promise(r => setTimeout(r, 80));
+
+      const fullHeight = Math.max(captureEl.scrollHeight, captureEl.offsetHeight, 1024);
+      const fullWidth = captureWidth;
+
+      // 🌟 ULTRA HD RETINA RESOLUTION (3.5x scale gives ~2240px width - razor sharp on mobile & WhatsApp)
+      const canvas = await window.html2canvas(captureEl, {
+        scale: 3.5,
+        useCORS: true,
+        allowTaint: true,
+        backgroundColor: '#ffffff',
+        logging: false,
+        scrollY: 0,
+        scrollX: 0,
+        x: 0,
+        y: 0,
+        width: fullWidth,
+        height: fullHeight,
+        windowWidth: Math.max(fullWidth, 1280),
+        windowHeight: fullHeight + 100
+      });
+
+      if (tempWrapper && tempWrapper.parentNode) {
+        tempWrapper.remove();
+        tempWrapper = null;
+      }
+
+      canvas.toBlob(async (blob) => {
+        if (!blob) {
+          alert('Could not generate receipt image blob.');
+          return;
+        }
+
+        const cleanBase = (filename || 'Payment_Slip_Combined').replace(/\.(pdf|png|jpe?g)$/i, '');
+
+        try {
+          const arrayBuffer = await blob.arrayBuffer();
+          const uint8 = new Uint8Array(arrayBuffer);
+          const dpiPngBuffer = setPngDpi(uint8, 500);
+          const finalBlob = new Blob([dpiPngBuffer], { type: 'image/png' });
+
+          const downloadUrl = URL.createObjectURL(finalBlob);
+          const a = document.createElement('a');
+          a.style.display = 'none';
+          a.href = downloadUrl;
+          a.download = `${cleanBase}.png`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(downloadUrl), 3000);
+
+          if (window.fsn?.success) {
+            fsn.success('Downloaded!', '✅ 500 DPI Ultra HD PNG receipt downloaded successfully.');
+          }
+        } catch(blobErr) {
+          const downloadUrl = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.style.display = 'none';
+          a.href = downloadUrl;
+          a.download = `${cleanBase}.png`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(downloadUrl), 3000);
+        }
+      }, 'image/png', 1.0);
+
+    } catch(err) {
+      if (tempWrapper && tempWrapper.parentNode) tempWrapper.remove();
+      console.error('Canvas capture error:', err);
+      alert('Error creating receipt image: ' + err.message);
+    }
   }
 
   // 4D. Convert payment slip to crisp high-res image and show rich visual preview modal
@@ -1496,9 +1836,9 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
     let tempWrapper = null;
     try {
       let captureEl = null;
-      let captureWidth = 480;
+      let captureWidth = 640;
 
-      // 🌟 MODE 1: MOBILE PASS (Default) - Vertical 480px, perfect for smartphones & WhatsApp!
+      // 🌟 MODE 1: MOBILE PASS (Default) - Vertical 640px, perfect for smartphones & WhatsApp!
       if (mode === 'mobile') {
         if (data) {
           tempWrapper = document.createElement('div');
@@ -1506,59 +1846,60 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
           tempWrapper.style.position = 'fixed';
           tempWrapper.style.left = '-9999px';
           tempWrapper.style.top = '0';
-          tempWrapper.style.width = '480px';
-          tempWrapper.style.maxWidth = '480px';
+          tempWrapper.style.width = '640px';
+          tempWrapper.style.maxWidth = '640px';
           tempWrapper.style.boxSizing = 'border-box';
           tempWrapper.style.zIndex = '-99999';
           tempWrapper.style.background = '#ffffff';
           tempWrapper.innerHTML = buildMobileSlipCardHTML(data);
           document.body.appendChild(tempWrapper);
           captureEl = tempWrapper.firstElementChild || tempWrapper;
-          captureWidth = 480;
+          captureWidth = 640;
         } else if (el) {
           const target = el.querySelector('.uhh-receipt-container') || el;
           tempWrapper = target.cloneNode(true);
           tempWrapper.style.position = 'fixed';
           tempWrapper.style.left = '-9999px';
           tempWrapper.style.top = '0';
-          tempWrapper.style.width = '760px';
-          tempWrapper.style.zIndex = '-99999';
-          document.body.appendChild(tempWrapper);
-          captureEl = tempWrapper;
-          captureWidth = 760;
-        }
-      } else {
-        // 🌟 MODE 2: OFFICIAL RECEIPT (Full A4 / Desktop layout)
-        const target = el ? (el.querySelector('.uhh-receipt-container') || el) : null;
-        if (target) {
-          tempWrapper = target.cloneNode(true);
-          tempWrapper.id = 'uhh_official_receipt_render_wrapper';
-          tempWrapper.style.position = 'fixed';
-          tempWrapper.style.left = '-9999px';
-          tempWrapper.style.top = '0';
-          tempWrapper.style.width = '760px';
-          tempWrapper.style.maxWidth = '760px';
+          tempWrapper.style.width = '640px';
+          tempWrapper.style.maxWidth = '640px';
           tempWrapper.style.boxSizing = 'border-box';
           tempWrapper.style.zIndex = '-99999';
-          tempWrapper.style.background = '#ffffff';
           document.body.appendChild(tempWrapper);
           captureEl = tempWrapper;
-          captureWidth = 760;
-        } else if (data) {
+          captureWidth = 640;
+        }
+      } else {
+        // 🌟 MODE 2: OFFICIAL RECEIPT (Full A4 / Desktop layout at 860px for high-res crispness)
+        captureWidth = 860;
+        if (data) {
           tempWrapper = document.createElement('div');
           tempWrapper.id = 'uhh_official_receipt_render_wrapper';
           tempWrapper.style.position = 'fixed';
           tempWrapper.style.left = '-9999px';
           tempWrapper.style.top = '0';
-          tempWrapper.style.width = '760px';
-          tempWrapper.style.maxWidth = '760px';
+          tempWrapper.style.width = '860px';
+          tempWrapper.style.maxWidth = '860px';
           tempWrapper.style.boxSizing = 'border-box';
           tempWrapper.style.zIndex = '-99999';
           tempWrapper.style.background = '#ffffff';
           tempWrapper.innerHTML = data.isMulti ? buildMultiPropertyReceiptHTML(data) : buildReceiptHTML(data);
           document.body.appendChild(tempWrapper);
           captureEl = tempWrapper.firstElementChild || tempWrapper;
-          captureWidth = 760;
+        } else if (el) {
+          const target = el.querySelector('.uhh-receipt-container') || el;
+          tempWrapper = target.cloneNode(true);
+          tempWrapper.id = 'uhh_official_receipt_render_wrapper';
+          tempWrapper.style.position = 'fixed';
+          tempWrapper.style.left = '-9999px';
+          tempWrapper.style.top = '0';
+          tempWrapper.style.width = '860px';
+          tempWrapper.style.maxWidth = '860px';
+          tempWrapper.style.boxSizing = 'border-box';
+          tempWrapper.style.zIndex = '-99999';
+          tempWrapper.style.background = '#ffffff';
+          document.body.appendChild(tempWrapper);
+          captureEl = tempWrapper;
         }
       }
 
@@ -1578,10 +1919,10 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
       // Give browser layout engine a short beat to calculate full height
       await new Promise(r => setTimeout(r, 60));
 
-      const fullHeight = Math.max(captureEl.scrollHeight, captureEl.offsetHeight, 600);
-      const fullWidth = captureEl.offsetWidth || captureWidth;
+      const fullHeight = Math.max(captureEl.scrollHeight, captureEl.offsetHeight, mode === 'mobile' ? 1024 : 600);
+      const fullWidth = captureWidth;
 
-      // 🌟 ULTRA-CRISP 3X DPI RETINA CAPTURE (IRCTC Screenshot Grade Clarity)
+      // 🌟 ULTRA-CRISP 3X DPI RETINA CAPTURE (300+ DPI Clarity)
       const canvas = await window.html2canvas(captureEl, {
         scale: 3, // 300+ DPI Crisp Retina Resolution
         useCORS: true,
@@ -1594,7 +1935,7 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
         y: 0,
         width: fullWidth,
         height: fullHeight,
-        windowWidth: 1024,
+        windowWidth: Math.max(fullWidth, 1280),
         windowHeight: fullHeight + 100
       });
 
@@ -1705,10 +2046,10 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
         <!-- Format Switcher Pill Tabs -->
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
           <div style="display:inline-flex;align-items:center;gap:4px;background:#1E293B;padding:4px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);">
-            <button type="button" id="btnTabMobile" style="padding:6px 14px;border-radius:6px;font-size:12px;font-weight:800;cursor:pointer;border:none;display:inline-flex;align-items:center;gap:6px;transition:all 0.15s;${isMobile ? 'background:#92400E;color:#fff;box-shadow:0 2px 8px rgba(2,132,199,0.4);' : 'background:transparent;color:#94A3B8;'}">
+            <button type="button" id="btnTabMobile" style="padding:6px 14px;border-radius:6px;font-size:12px;font-weight:800;cursor:pointer;border:none;display:inline-flex;align-items:center;gap:6px;transition:all 0.15s;${isMobile ? 'background:#0284C7;color:#fff;box-shadow:0 2px 8px rgba(2,132,199,0.4);' : 'background:transparent;color:#94A3B8;'}">
               📱 WhatsApp Mobile Pass (Vertical)
             </button>
-            <button type="button" id="btnTabOfficial" style="padding:6px 14px;border-radius:6px;font-size:12px;font-weight:800;cursor:pointer;border:none;display:inline-flex;align-items:center;gap:6px;transition:all 0.15s;${!isMobile ? 'background:#92400E;color:#fff;box-shadow:0 2px 8px rgba(2,132,199,0.4);' : 'background:transparent;color:#94A3B8;'}">
+            <button type="button" id="btnTabOfficial" style="padding:6px 14px;border-radius:6px;font-size:12px;font-weight:800;cursor:pointer;border:none;display:inline-flex;align-items:center;gap:6px;transition:all 0.15s;${!isMobile ? 'background:#0284C7;color:#fff;box-shadow:0 2px 8px rgba(2,132,199,0.4);' : 'background:transparent;color:#94A3B8;'}">
               📄 Full Official Receipt (PDF Format)
             </button>
           </div>
@@ -1720,8 +2061,11 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
           <button type="button" class="btn-sm" style="background:#4F46E5;color:#fff;font-weight:800;padding:8px 14px;border:none;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;" id="btnCopySlipImg">
             📋 Copy Image (for WhatsApp Ctrl+V)
           </button>
-          <button type="button" class="btn-sm" style="background:#92400E;color:#fff;font-weight:800;padding:8px 14px;border:none;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;" id="btnDownloadSlipImg">
+          <button type="button" class="btn-sm" style="background:#0284C7;color:#fff;font-weight:800;padding:8px 14px;border:none;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;" id="btnDownloadSlipImg">
             📥 Download PNG
+          </button>
+          <button type="button" class="btn-sm" style="background:#475569;color:#fff;font-weight:800;padding:8px 12px;border:none;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;" id="btnToggleZoom" title="Toggle between 100% actual size and fit to window">
+            🔍 100% Zoom / Fit
           </button>
           ${navigator.canShare && navigator.canShare({ files: [file] }) ? `
             <button type="button" class="btn-sm" style="background:#25D366;color:#fff;font-weight:800;padding:8px 14px;border:none;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;" id="btnShareSlipImg">
@@ -1739,8 +2083,8 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
         </div>
 
         <!-- Scrollable Image Preview -->
-        <div style="flex:1;overflow-y:auto;background:#1E293B;padding:16px;border-radius:8px;text-align:center;">
-          <img src="${imgUrl}" alt="Slip Preview" style="${isMobile ? 'width:480px;max-width:100%;' : 'width:100%;max-width:720px;'}height:auto;border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,0.45);background:#fff;display:inline-block;image-rendering:-webkit-optimize-contrast;image-rendering:crisp-edges;" />
+        <div id="slipPreviewScrollContainer" style="flex:1;overflow:auto;background:#1E293B;padding:16px;border-radius:8px;text-align:center;">
+          <img id="slipPreviewImage" src="${imgUrl}" alt="Slip Preview" style="width:${isMobile ? '640px' : '860px'};max-width:100%;height:auto;border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,0.45);background:#fff;display:inline-block;image-rendering:-webkit-optimize-contrast;image-rendering:crisp-edges;transition:max-width 0.2s ease;" />
         </div>
       </div>
     `;
@@ -1843,6 +2187,27 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
       };
     }
 
+    // Zoom Toggle Button Handler
+    const btnZoom = prevModal.querySelector('#btnToggleZoom');
+    const previewImg = prevModal.querySelector('#slipPreviewImage');
+    if (btnZoom && previewImg) {
+      let isZoomed100 = false;
+      btnZoom.onclick = () => {
+        isZoomed100 = !isZoomed100;
+        if (isZoomed100) {
+          previewImg.style.maxWidth = 'none';
+          previewImg.style.width = isMobile ? '640px' : '860px';
+          btnZoom.textContent = '🔍 Fit to Window';
+          btnZoom.style.background = '#2563EB';
+        } else {
+          previewImg.style.maxWidth = '100%';
+          previewImg.style.width = isMobile ? '640px' : '860px';
+          btnZoom.textContent = '🔍 100% Zoom / Fit';
+          btnZoom.style.background = '#475569';
+        }
+      };
+    }
+
     // Native Share Button Handler
     const btnShare = prevModal.querySelector('#btnShareSlipImg');
     if (btnShare) {
@@ -1859,7 +2224,7 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
   }
 
   // 5. Open Booking Receipt Interactive Modal
-  async function openBookingReceiptModal(bookingIdOrPhone) {
+  async function openBookingReceiptModal(bookingIdOrPhone, options = {}) {
     if (!bookingIdOrPhone) {
       alert('Please specify a Booking ID or Phone number.');
       return;
@@ -1879,7 +2244,7 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
     document.body.appendChild(loadingEl);
 
     try {
-      const res = await fetchBookingReceiptData(bookingIdOrPhone);
+      const res = await fetchBookingReceiptData(bookingIdOrPhone, options);
       loadingEl.remove();
 
       if (!res) {
@@ -1940,27 +2305,45 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
       } else if (isBookingId) {
         // First check if this booking has a stay_group_id
         const { data: singleBk } = await client.from('guest_register')
-          .select('booking_id, stay_group_id, phone, guest_name, check_in')
+          .select('booking_id, stay_group_id, phone, guest_name, check_in, check_out')
           .eq('booking_id', str)
           .maybeSingle();
 
-        if (singleBk?.stay_group_id) {
+        if (singleBk?.stay_group_id && !singleBk.stay_group_id.startsWith('B')) {
           const { data, error } = await client.from('guest_register')
             .select('*, rooms(*)')
             .eq('stay_group_id', singleBk.stay_group_id)
+            .eq('is_cancelled', false)
             .order('check_in', { ascending: true });
           if (error) throw error;
           bookings = data || [];
-        } else if (singleBk?.phone) {
+        }
+
+        // If not found or only 1 found, check sibling bookings with same phone & matching stay dates
+        if ((!bookings || bookings.length <= 1) && singleBk?.phone) {
           const pDigits = cleanPhone(singleBk.phone);
           const last10 = pDigits.slice(-10);
           const { data, error } = await client.from('guest_register')
             .select('*, rooms(*)')
             .or(`phone.eq.${singleBk.phone},phone.eq.${pDigits},phone.ilike.%${last10}%`)
+            .eq('is_cancelled', false)
             .order('check_in', { ascending: true });
-          if (error) throw error;
-          bookings = data || [];
-        } else {
+          if (!error && data && data.length > 1) {
+            const bCi = singleBk.check_in || '';
+            const bCo = singleBk.check_out || bCi;
+            const overlapping = data.filter(b => {
+              const ci = b.check_in || '';
+              const co = b.check_out || ci;
+              return (ci === bCi) || (ci <= bCo && co >= bCi);
+            });
+            if (overlapping.length > 1) {
+              bookings = overlapping;
+            } else if (!bookings || !bookings.length) {
+              bookings = data;
+            }
+          }
+        }
+        if (!bookings || !bookings.length) {
           const { data } = await client.from('guest_register')
             .select('*, rooms(*)')
             .eq('booking_id', str);
@@ -1971,9 +2354,9 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
         const last10 = digits.slice(-10);
         const { data, error } = await client.from('guest_register')
           .select('*, rooms(*)')
-          .or(`phone.ilike.%${last10}%,guest_phone.ilike.%${last10}%,notes.ilike.%${last10}%`)
-          .order('check_in', { ascending: false })
-          .limit(30);
+          .or(`phone.ilike.%${last10}%,phone.eq.${digits}`)
+          .order('check_in', { ascending: true })
+          .limit(50);
         if (error) throw error;
         bookings = data || [];
       }
@@ -2001,8 +2384,9 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
     const primaryBooking = bookings[0];
     const guestName = primaryBooking.guest_name || 'Valued Guest';
     const phone = primaryBooking.phone || '';
-    const anyGroupId = bookings.find(b => b.stay_group_id)?.stay_group_id;
-    const stayGroupId = anyGroupId || primaryBooking.stay_group_id || `GRP-${cleanPhone(phone)}-${Date.now().toString().slice(-4)}`;
+    const isAllPhoneQuery = typeof identifier === 'string' && cleanPhone(identifier).length >= 10;
+    const anyGroupId = bookings.find(b => b.stay_group_id && !b.stay_group_id.startsWith('B'))?.stay_group_id;
+    const stayGroupId = isAllPhoneQuery ? `GRP-${cleanPhone(phone)}-ALL` : (anyGroupId || primaryBooking.stay_group_id || `GRP-${cleanPhone(phone)}-${Date.now().toString().slice(-4)}`);
 
     // Total guests
     const totalGuests = bookings.reduce((sum, b) => sum + Number(b.guests || 1), 0);
@@ -2052,7 +2436,7 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
     } = data;
 
     const todayStr = formatDate(new Date().toISOString().slice(0, 10));
-    const receiptNo = options.receiptNo || `RR-GRP/${stayGroupId || 'RECEIPT'}`;
+    const receiptNo = options.receiptNo || `UHH-GRP/${stayGroupId || 'RECEIPT'}`;
     const groupNotes = data.customNotes || Array.from(new Set((bookings || []).map(b => cleanNotes(b.notes)).filter(Boolean))).join(' · ');
     const rawMulti = options.customNotes !== undefined ? options.customNotes : (groupNotes || primaryBooking?.notes || '');
     const customNotes = cleanNotes(rawMulti);
@@ -2079,13 +2463,13 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
     const wordsPaid = numToWords(paidAmount);
     const wordsBalance = balanceDue > 0 ? numToWords(balanceDue) : '';
 
-    let logoSrc = 'assets/logo.svg';
+    let logoSrc = 'assets/logo.png';
     try {
-      logoSrc = new URL('assets/logo.svg', window.location.href).href;
+      logoSrc = new URL('assets/logo.png', window.location.href).href;
     } catch(e) {}
 
     return `
-      <div class="uhh-receipt-container" style="background:#fff;color:#0F172A;font-family:'Inter',system-ui,-apple-system,BlinkMacSystemFont,sans-serif;padding:12px 16px;max-width:760px;margin:0 auto;box-sizing:border-box;page-break-inside:avoid;break-inside:avoid;line-height:1.35;font-size:10.5px;">
+      <div class="uhh-receipt-container" style="background:#fff;color:#0F172A;font-family:'Inter',system-ui,-apple-system,BlinkMacSystemFont,sans-serif;padding:12px 16px;max-width:760px;margin:0 auto;box-sizing:border-box;page-break-inside:auto;break-inside:auto;line-height:1.35;font-size:10.5px;">
         
         <!-- Header Strip -->
         <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1.5px solid #0F172A;padding-bottom:6px;margin-bottom:6px;gap:12px;">
@@ -2175,57 +2559,59 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
             </div>
           </div>
 
-          <table style="width:100%;border-collapse:collapse;font-size:10px;">
-            <thead>
-              <tr style="background:#F1F5F9;color:#475569;text-align:left;border-bottom:1px solid #CBD5E1;">
-                <th style="padding:4px 6px;font-weight:800;width:20px;text-align:center;">#</th>
-                <th style="padding:4px 6px;font-weight:800;">Property &amp; Location</th>
-                <th style="padding:4px 6px;font-weight:800;">Stay Dates &amp; Timings</th>
-                <th style="padding:4px 6px;font-weight:800;text-align:center;">Nights</th>
-                <th style="padding:4px 6px;font-weight:800;text-align:center;">Guests</th>
-                <th style="padding:4px 8px;font-weight:800;text-align:right;">Amount (₹)</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${bookings.map((b, idx) => {
-                const room = b.rooms || {};
-                const prop = room.nickname || room.property_name || b.room_id || 'Homestay Property';
-                const unit = room.unit_no ? ` (${room.unit_no})` : '';
-                const mapLink = room.map_link ? ` <a href="${room.map_link}" target="_blank" style="color:#92400E;text-decoration:none;font-weight:700;">[📍 Map]</a>` : '';
-                const n = calcNights(b.check_in, b.check_out);
-                const ciTime = formatTime(b.check_in_time || '14:00');
-                const coTime = formatTime(b.check_out_time || '11:00');
-                const amt = Number(b.total_amount || 0);
+          <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;width:100%;">
+            <table style="width:100%;min-width:600px;border-collapse:collapse;font-size:10px;">
+              <thead>
+                <tr style="background:#F1F5F9;color:#475569;text-align:left;border-bottom:1px solid #CBD5E1;">
+                  <th style="padding:4px 6px;font-weight:800;width:24px;text-align:center;white-space:nowrap;">#</th>
+                  <th style="padding:4px 6px;font-weight:800;min-width:180px;">Property &amp; Location</th>
+                  <th style="padding:4px 6px;font-weight:800;min-width:160px;white-space:nowrap;">Stay Dates &amp; Timings</th>
+                  <th style="padding:4px 6px;font-weight:800;text-align:center;white-space:nowrap;">Nights</th>
+                  <th style="padding:4px 6px;font-weight:800;text-align:center;white-space:nowrap;">Guests</th>
+                  <th style="padding:4px 8px;font-weight:800;text-align:right;white-space:nowrap;">Amount (₹)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${bookings.map((b, idx) => {
+                  const room = b.rooms || {};
+                  const prop = room.nickname || room.property_name || b.room_id || 'Homestay Property';
+                  const unit = room.unit_no ? ` (${room.unit_no})` : '';
+                  const mapLink = room.map_link ? ` <a href="${room.map_link}" target="_blank" style="color:#0284C7;text-decoration:none;font-weight:700;">[📍 Map]</a>` : '';
+                  const n = calcNights(b.check_in, b.check_out);
+                  const ciTime = formatTime(b.check_in_time || '14:00');
+                  const coTime = formatTime(b.check_out_time || '11:00');
+                  const amt = Number(b.total_amount || 0);
 
-                return `
-                  <tr style="border-bottom:1px solid #E2E8F0;background:${idx % 2 === 0 ? '#fff' : '#F8FAFC'};">
-                    <td style="padding:4px 6px;color:#64748B;font-weight:700;text-align:center;">${String(idx + 1).padStart(2, '0')}</td>
-                    <td style="padding:4px 6px;">
-                      <strong style="color:#0F172A;font-size:10.5px;">${escapeHtml(prop)}${escapeHtml(unit)}</strong>${mapLink}
-                      <span style="font-size:9px;color:#64748B;"> · ID: ${escapeHtml(b.booking_id)} · ${escapeHtml(room.address || 'Lucknow')}</span>
-                      ${cleanNotes(b.notes) ? `<div style="font-size:8.5px;color:#B45309;font-weight:700;margin-top:2px;">📝 ${escapeHtml(cleanNotes(b.notes))}</div>` : ''}
-                    </td>
-                    <td style="padding:4px 6px;">
-                      <strong>${formatDate(b.check_in)}</strong> (${ciTime}) → <strong>${formatDate(b.check_out)}</strong> (${coTime})
-                    </td>
-                    <td style="padding:4px 6px;text-align:center;font-weight:700;">${n}N</td>
-                    <td style="padding:4px 6px;text-align:center;">👥 ${b.guests || 1}</td>
-                    <td style="padding:4px 8px;text-align:right;font-weight:900;font-size:11px;color:#0F172A;">₹${amt.toLocaleString('en-IN')}</td>
-                  </tr>
-                `;
-              }).join('')}
-            </tbody>
-            <tfoot>
-              <tr style="background:#F1F5F9;border-top:1.5px solid #0F172A;font-weight:900;">
-                <td colspan="5" style="padding:5px 6px;text-align:right;text-transform:uppercase;letter-spacing:0.4px;font-size:10px;">
-                  Grand Combined Stay Total (${bookings.length} Homestays):
-                </td>
-                <td style="padding:5px 8px;text-align:right;font-size:12.5px;color:#0F172A;">
-                  ₹${totalAmount.toLocaleString('en-IN')}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
+                  return `
+                    <tr style="border-bottom:1px solid #E2E8F0;background:${idx % 2 === 0 ? '#fff' : '#F8FAFC'};">
+                      <td style="padding:4px 6px;color:#64748B;font-weight:700;text-align:center;white-space:nowrap;">${String(idx + 1).padStart(2, '0')}</td>
+                      <td style="padding:4px 6px;">
+                        <strong style="color:#0F172A;font-size:10.5px;">${escapeHtml(prop)}${escapeHtml(unit)}</strong>${mapLink}
+                        <span style="font-size:9px;color:#64748B;"> · ID: ${escapeHtml(b.booking_id)} · ${escapeHtml(room.address || 'Lucknow')}</span>
+                        ${cleanNotes(b.notes) ? `<div style="font-size:8.5px;color:#B45309;font-weight:700;margin-top:2px;">📝 ${escapeHtml(cleanNotes(b.notes))}</div>` : ''}
+                      </td>
+                      <td style="padding:4px 6px;white-space:nowrap;">
+                        <strong>${formatDate(b.check_in)}</strong> (${ciTime}) → <strong>${formatDate(b.check_out)}</strong> (${coTime})
+                      </td>
+                      <td style="padding:4px 6px;text-align:center;font-weight:700;white-space:nowrap;">${n}N</td>
+                      <td style="padding:4px 6px;text-align:center;white-space:nowrap;">👥 ${b.guests || 1}</td>
+                      <td style="padding:4px 8px;text-align:right;font-weight:900;font-size:11px;color:#0F172A;white-space:nowrap;">₹${amt.toLocaleString('en-IN')}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+              <tfoot>
+                <tr style="background:#F1F5F9;border-top:1.5px solid #0F172A;font-weight:900;">
+                  <td colspan="5" style="padding:5px 6px;text-align:right;text-transform:uppercase;letter-spacing:0.4px;font-size:10px;">
+                    Grand Combined Stay Total (${bookings.length} Homestays):
+                  </td>
+                  <td style="padding:5px 8px;text-align:right;font-size:12.5px;color:#0F172A;white-space:nowrap;">
+                    ₹${totalAmount.toLocaleString('en-IN')}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
         </div>
 
         <!-- 💰 Financial & Advance Payment Tracker -->
@@ -2283,10 +2669,10 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
                     <tr style="border-bottom:1px solid #E2E8F0;">
                       <td style="padding:2px 4px;color:#64748B;">${String(idx + 1).padStart(2, '0')}</td>
                       <td style="padding:2px 4px;font-weight:700;">${(p.paid_at || p.created_at) ? formatDateTime(p.paid_at || p.created_at) : formatDate(p.payment_date)}</td>
-                      <td style="padding:2px 4px;font-family:monospace;font-size:9px;color:#92400E;">${escapeHtml(p.booking_id)}</td>
+                      <td style="padding:2px 4px;font-family:monospace;font-size:9px;color:#0284C7;">${escapeHtml(p.booking_id)}</td>
                       <td style="padding:2px 4px;"><span style="background:#E2E8F0;padding:1px 4px;border-radius:3px;font-size:8.5px;font-weight:700;">${escapeHtml(p.payment_mode || 'Direct')}</span></td>
                       <td style="padding:2px 4px;color:#475569;">${escapeHtml(p.notes || '-')}</td>
-                      <td style="padding:2px 4px;color:#475569;">${escapeHtml(p.received_by || 'Roost & Rest')}</td>
+                      <td style="padding:2px 4px;color:#475569;">${escapeHtml(p.received_by || 'UHH Team')}</td>
                       <td style="padding:2px 4px;text-align:right;font-weight:900;color:#059669;">₹${Number(p.amount || 0).toLocaleString('en-IN')}</td>
                     </tr>
                   `).join('')}
@@ -2311,7 +2697,7 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
         <!-- 📞 Management & Support Contacts Strip -->
         <div style="border:1px solid #E2E8F0;border-radius:5px;padding:3px 8px;background:#F8FAFC;margin-bottom:5px;display:flex;justify-content:space-between;align-items:center;font-size:9px;flex-wrap:wrap;gap:4px;">
           <div>
-            👑 <strong>Owner, Director &amp; 24x7 Helpline:</strong>
+            👑 <strong>Company Owners &amp; Directors:</strong>
           </div>
           <div>
             ${CO.owners.map(o => `<strong>${o.name}:</strong> 📞 <a href="tel:${o.phone.replace(/[^0-9+]/g,'')}" style="color:#0F172A;text-decoration:none;font-weight:700;">${o.phone}</a>`).join(' &nbsp;|&nbsp; ')}
@@ -2338,8 +2724,8 @@ ${secAmount > 0 ? `▪️ *Refundable Security Deposit:* ₹${secAmount.toLocale
         <!-- Signature & Seal -->
         <div style="display:flex;justify-content:space-between;align-items:flex-end;padding-top:3px;border-top:1px solid #CBD5E1;">
           <div style="font-size:8px;color:#94A3B8;line-height:1.35;">
-            <strong style="color:#475569;">${CO.name}</strong> (Prop. ${CO.legalName})<br>
-            GSTIN: ${CO.gstin} · PAN: ${CO.pan} · Website: <a href="https://${CO.web}" style="color:#64748B;text-decoration:none;">${CO.web}</a>
+            <strong style="color:#475569;">${CO.name}</strong><br>
+            CIN: ${CO.cin} · PAN: ${CO.pan} · Website: <a href="https://${CO.web}" style="color:#64748B;text-decoration:none;">${CO.web}</a>
           </div>
 
           <div style="text-align:right;">
@@ -2417,7 +2803,8 @@ ${propertiesList}
 ▪️ *Balance Due at Check-in:* ₹${balanceDue.toLocaleString('en-IN')} ${balanceDue > 0 ? '⚠️ (Payable upon arrival)' : '✅ (Fully Cleared)'}
 ━━━━━━━━━━━━━━━━━━━━${payHistoryText}${groupNotes ? `\n\n📝 *Special Note:* ${groupNotes}` : ''}
 
-👑 *Company Owner, Director & Helpline:*
+👑 *Company Owners / Directors:*
+• Mr. Shahanshah: +91 94500 55554
 • Mr. Anwar Ahmad: +91 9807486555
 
 📋 *Key Check-in Instructions:*
@@ -2437,7 +2824,7 @@ ${propertiesList}
     } else if (data?.minCheckIn) {
       datePart = formatDate(data.minCheckIn);
     }
-    return `Roost & Rest Group Receipt — ${guest} (${count} Homestays)${datePart ? ' — ' + datePart : ''}`;
+    return `Roost Group Receipt — ${guest} (${count} Homestays)${datePart ? ' — ' + datePart : ''}`;
   }
 
   function getMultiReceiptFilename(data) {
@@ -2536,24 +2923,83 @@ ${propertiesList}
             <button type="button" class="btn-sm" style="background:#B45309;color:#fff;font-weight:700;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;" onclick="window.printBookingReceipt('multiReceiptPrintArea', '${escapeHtml(docTitle).replace(/'/g, "\\'")}')">
               🖨️ Print / Save PDF
             </button>
-            <button type="button" class="btn-sm" style="background:#92400E;color:#fff;font-weight:700;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;" onclick="window.shareSlipAsImage('multiReceiptPrintArea', 'Payment_Slip_Combined', window._activeMultiReceiptData)">
-              📸 Share as Image (Preview)
+            <button type="button" class="btn-sm" style="background:#0284C7;color:#fff;font-weight:800;border:none;padding:7px 15px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(2,132,199,0.3);" onclick="window.downloadReceiptPNG('multiReceiptPrintArea', '${escapeHtml(getMultiReceiptFilename(data))}', window._activeMultiReceiptData)" title="Download high-resolution receipt PNG (500 DPI Ultra HD Quality)">
+              📥 Download PNG
             </button>
-            <button type="button" class="btn-sm" style="background:#25D366;color:#fff;font-weight:800;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;" onclick="window.sendReceiptWhatsApp('${escapeHtml(data.phone || '')}', document.getElementById('multiReceiptWaHidden').value)">
-              💬 Send on WhatsApp
-            </button>
-            ${data.phone ? `
-              <button type="button" class="btn-sm" style="background:#4F46E5;color:#fff;font-weight:700;border:none;padding:7px 12px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;" onclick="this.closest('.modal-overlay').remove();window.openMultiPropertyReceiptModal('${escapeHtml(cleanPhone(data.phone))}')" title="Combine all bookings for this guest phone across all dates">
-                📱 All Stays of Guest
+            <div style="position:relative;display:inline-block;">
+              <button type="button" class="btn-sm" style="background:#1E293B;color:#F8FAFC;font-weight:700;border:1px solid #475569;padding:7px 12px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;" onclick="const d=document.getElementById('indivRoomReceiptDropdown');if(d)d.style.display=d.style.display==='none'?'block':'none';">
+                🏠 Single Flat Slips ▼
               </button>
-            ` : ''}
-            <button type="button" class="btn-sm" style="background:#334155;color:#fff;font-weight:700;border:none;padding:7px 12px;border-radius:6px;cursor:pointer;" onclick="navigator.clipboard.writeText(document.getElementById('multiReceiptWaHidden').value);if(window.fsn?.success) fsn.success('Copied','Consolidated receipt text copied to clipboard!'); else alert('Receipt text copied!');">
-              📋 Copy Text
-            </button>
+              <div id="indivRoomReceiptDropdown" style="display:none;position:absolute;top:100%;right:0;margin-top:6px;background:#fff;border:1.5px solid #CBD5E1;border-radius:8px;box-shadow:0 12px 28px rgba(0,0,0,0.2);min-width:260px;z-index:99999;overflow:hidden;">
+                <div style="background:#F1F5F9;padding:8px 12px;font-size:11px;font-weight:800;color:#475569;text-transform:uppercase;">
+                  View individual flat receipt:
+                </div>
+                ${(data.bookings || []).map(b => {
+                  const pName = b.rooms?.nickname || b.rooms?.property_name || b.room_id || 'Flat';
+                  const uNo = b.rooms?.unit_no ? ` (${b.rooms.unit_no})` : '';
+                  return `
+                    <div style="padding:10px 12px;cursor:pointer;font-size:12px;font-weight:700;color:#0F172A;border-bottom:1px solid #F1F5F9;display:flex;justify-content:space-between;align-items:center;"
+                      onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='#fff'"
+                      onclick="this.closest('.modal-overlay').remove();window.openBookingReceiptModal('${b.booking_id}', { forceSingle: true })">
+                      <span>${escapeHtml(pName)}${escapeHtml(uNo)}</span>
+                      <span style="color:#059669;font-weight:800;">₹${Number(b.total_amount||0).toLocaleString('en-IN')} →</span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
           </div>
         </div>
 
         <textarea id="multiReceiptWaHidden" style="display:none;">${escapeHtml(waText)}</textarea>
+
+        ${(data.phone && !data.stayGroupId?.includes('ALL')) ? `
+          <div style="background:linear-gradient(135deg, #1E1B4B 0%, #312E81 100%);color:#fff;border-radius:10px;padding:10px 16px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;box-shadow:0 4px 12px rgba(49,46,129,0.2);">
+            <div>
+              <div style="font-weight:900;font-size:13.5px;color:#FDE047;display:flex;align-items:center;gap:6px;">
+                <span>🌟 ALL BOOKINGS EK SATH AVAILABLE</span>
+              </div>
+              <div style="font-size:11.5px;color:#C7D2FE;margin-top:2px;">
+                Guest <strong>${escapeHtml(data.guestName)}</strong> ki sabhi dates ki bookings ka consolidated receipt ek sath dekhne ke liye yahan click karein:
+              </div>
+            </div>
+            <button type="button" class="btn-sm" style="background:#F59E0B;color:#0F172A;font-weight:900;border:none;padding:8px 18px;border-radius:8px;cursor:pointer;font-size:12.5px;box-shadow:0 2px 6px rgba(245,158,11,0.35);"
+              onclick="this.closest('.modal-overlay').remove();window.openMultiPropertyReceiptModal('${escapeHtml(cleanPhone(data.phone))}')">
+              📑 RECEIPT: ALL BOOKINGS EK SATH →
+            </button>
+          </div>
+        ` : `
+          <div style="background:#ECFDF5;border:1px solid #A7F3D0;color:#065F46;border-radius:8px;padding:6px 12px;margin-bottom:10px;font-size:11.5px;font-weight:800;display:flex;align-items:center;justify-content:space-between;">
+            <span>✅ Sabhi Bookings Ek Sath (All Dates Consolidated)</span>
+            <span>Total ${data.bookings.length} Homestays · ₹${(data.totalAmount || 0).toLocaleString('en-IN')}</span>
+          </div>
+        `}
+
+        <!-- 📅 Stay Dates Filter & Fine-Tuning Bar -->
+        <div class="multi-receipt-date-strip" style="background:#FFFFFF;border:1.5px solid #CBD5E1;border-radius:10px;padding:8px 14px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;box-shadow:0 1px 3px rgba(0,0,0,0.05);">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:12px;font-weight:800;color:#0F172A;display:flex;align-items:center;gap:4px;">
+              <span>📅</span> <span>Stay Dates:</span>
+            </span>
+            <input type="date" id="mrfFromDate" value="${data.minCheckIn || ''}" style="padding:5px 8px;border:1.5px solid #CBD5E1;border-radius:6px;font-size:12px;font-weight:700;color:#0F172A;" />
+            <span style="font-size:12px;font-weight:800;color:#64748B;">to</span>
+            <input type="date" id="mrfToDate" value="${data.maxCheckOut || ''}" style="padding:5px 8px;border:1.5px solid #CBD5E1;border-radius:6px;font-size:12px;font-weight:700;color:#0F172A;" />
+            <button type="button" class="btn-sm" onclick="window.applyReceiptDateFilter()" style="background:#0F172A;color:#fff;border:none;padding:6px 14px;border-radius:6px;font-size:11.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+              🔄 Filter Bookings
+            </button>
+            <button type="button" class="btn-sm" onclick="this.closest('.modal-overlay').remove();window.openCombinedReceiptByDateModal('${escapeHtml(cleanPhone(data.phone || ''))}', '${data.minCheckIn || ''}', '${data.maxCheckOut || ''}')" style="background:#EEF2FF;color:#4F46E5;border:1px solid #C7D2FE;padding:6px 12px;border-radius:6px;font-size:11.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+              ⚙️ Custom Dates &amp; Flats
+            </button>
+            ${data.phone ? `
+              <button type="button" class="btn-sm" onclick="this.closest('.modal-overlay').remove();window.openMultiPropertyReceiptModal('${escapeHtml(cleanPhone(data.phone))}')" style="background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;padding:6px 12px;border-radius:6px;font-size:11.5px;font-weight:800;cursor:pointer;" title="All bookings across all dates">
+                🌟 All Dates (${escapeHtml(data.guestName || 'Guest')})
+              </button>
+            ` : ''}
+          </div>
+          <div style="font-size:12px;font-weight:700;color:#475569;">
+            Included: <strong style="color:#0F172A;">${data.bookings.length} Homestays</strong> · Total: <strong style="color:#059669;">₹${Number(data.totalAmount||0).toLocaleString('en-IN')}</strong>
+          </div>
+        </div>
 
         <!-- Printable Document View Wrapper -->
         <div style="flex:1;overflow-y:auto;background:#fff;border-radius:10px;box-shadow:0 4px 6px -1px rgba(0,0,0,0.05);border:1px solid #E2E8F0;" id="multiReceiptPrintArea">
@@ -2575,85 +3021,694 @@ ${propertiesList}
     document.body.appendChild(modal);
   }
 
-  // Helper when phone has multiple bookings (e.g. 9560172711 has multiple bookings!)
+  // Helper when phone has multiple bookings (e.g. 9560172711 or 9044276377 has multiple bookings!)
   function showBookingPickerModal(bookings) {
+    window._lastPickerBookings = bookings;
     const modal = document.createElement('div');
     modal.className = 'modal-overlay';
+    modal.id = 'uhhBookingPickerModal';
     modal.style.zIndex = '99999';
     modal.onclick = e => { if (e.target === modal) modal.remove(); };
 
-    const bIds = bookings.map(b => b.booking_id);
     const guestName = bookings[0]?.guest_name || 'Guest';
+    const guestPhone = bookings[0]?.phone || '';
+    const grandTotal = bookings.reduce((sum, b) => sum + Number(b.total_amount || 0), 0);
+    const allIds = bookings.map(b => b.booking_id);
+
+    // Cluster bookings by Stay Session (stay_group_id or check_in date)
+    const sessionsMap = new Map();
+    for (const b of bookings) {
+      const key = (b.stay_group_id && !b.stay_group_id.startsWith('B'))
+        ? b.stay_group_id
+        : `${b.check_in || 'stay'}_${b.check_out || ''}`;
+      if (!sessionsMap.has(key)) {
+        sessionsMap.set(key, []);
+      }
+      sessionsMap.get(key).push(b);
+    }
+    const sessionList = Array.from(sessionsMap.entries());
+
+    // If only 1 stay session exists and it has multiple properties, open group receipt directly!
+    if (sessionList.length === 1 && sessionList[0][1].length > 1) {
+      const singleSessionKey = sessionList[0][0];
+      const singleSessionBks = sessionList[0][1];
+      window.openMultiPropertyReceiptModal(singleSessionKey.startsWith('GRP') ? singleSessionKey : singleSessionBks.map(b => b.booking_id));
+      return;
+    }
 
     modal.innerHTML = `
-      <div class="modal-box" style="max-width:620px;padding:24px;border-radius:14px;background:#fff;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;border-bottom:1px solid #E2E8F0;padding-bottom:10px;">
+      <div class="modal-box" style="max-width:680px;width:95%;padding:22px;border-radius:14px;background:#fff;max-height:92vh;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;border-bottom:1.5px solid #E2E8F0;padding-bottom:10px;">
           <div>
-            <h3 style="margin:0;font-size:17px;font-weight:900;color:#0F172A;">Multiple Bookings Found</h3>
-            <div style="font-size:12px;color:#64748B;">Found ${bookings.length} reservations for <strong>${escapeHtml(guestName)}</strong>:</div>
+            <h3 style="margin:0;font-size:17px;font-weight:900;color:#0F172A;display:flex;align-items:center;gap:6px;">
+              <span>🏨 Reservations Found</span>
+              <span style="background:#EEF2FF;color:#4F46E5;font-size:11px;padding:2px 8px;border-radius:12px;font-weight:800;">${bookings.length} Bookings · ${sessionList.length} Stays</span>
+            </h3>
+            <div style="font-size:12px;color:#64748B;margin-top:2px;">Guest: <strong>${escapeHtml(guestName)}</strong> · Phone: <strong>${escapeHtml(guestPhone)}</strong></div>
           </div>
           <button class="modal-close" onclick="this.closest('.modal-overlay').remove()" style="font-size:20px;background:none;border:none;cursor:pointer;">✕</button>
         </div>
 
-        <!-- 🌟 PROMINENT COMBINED MULTI-PROPERTY RECEIPT BANNER -->
-        <div style="background:linear-gradient(135deg, #1E1B4B 0%, #312E81 100%);color:#fff;border-radius:12px;padding:14px 16px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;box-shadow:0 4px 14px rgba(49,46,129,0.25);">
-          <div>
-            <div style="font-weight:900;font-size:14.5px;letter-spacing:0.3px;display:flex;align-items:center;gap:6px;">
-              <span>📑 Consolidated Multi-Property Receipt</span>
-              <span style="background:#4F46E5;color:#fff;font-size:10px;padding:2px 7px;border-radius:10px;font-weight:700;">${bookings.length} Properties</span>
-            </div>
-            <div style="font-size:11.5px;color:#C7D2FE;margin-top:3px;">
-              Combine all ${bookings.length} properties of this guest into one single grand receipt with unified WhatsApp text
-            </div>
-          </div>
-          <button type="button" class="btn-sm" style="background:#F59E0B;color:#0F172A;font-weight:800;border:none;padding:9px 16px;border-radius:8px;cursor:pointer;white-space:nowrap;font-size:12px;"
-            onclick="this.closest('.modal-overlay').remove();window.openMultiPropertyReceiptModal(${JSON.stringify(bIds).replace(/"/g, '&quot;')})">
-            Open Combined Receipt →
-          </button>
-        </div>
-
-        <div style="font-size:11.5px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">
-          Or Select An Individual Property Receipt:
-        </div>
-
-        <div style="max-height:360px;overflow-y:auto;">
-          ${bookings.map(b => {
-            const prop = b.rooms?.nickname || b.rooms?.property_name || b.room_id || 'Property';
-            const unit = b.rooms?.unit_no ? ` (${b.rooms.unit_no})` : '';
-            const n = calcNights(b.check_in, b.check_out);
-            return `
-              <div style="border:1.5px solid #CBD5E1;border-radius:10px;padding:12px 14px;margin-bottom:10px;cursor:pointer;transition:all 0.15s;display:flex;justify-content:space-between;align-items:center;"
-                onmouseover="this.style.borderColor='#0F172A';this.style.background='#F8FAFC';"
-                onmouseout="this.style.borderColor='#CBD5E1';this.style.background='#fff';"
-                onclick="this.closest('.modal-overlay').remove();window.openBookingReceiptModal('${b.booking_id}')">
-                <div>
-                  <div style="font-weight:800;font-size:14px;color:#0F172A;">
-                    ${escapeHtml(b.guest_name)} · <span style="color:#92400E;">${escapeHtml(prop)}${escapeHtml(unit)}</span>
-                  </div>
-                  <div style="font-size:12px;color:#64748B;margin-top:2px;">
-                    📅 ${formatDate(b.check_in)} → ${formatDate(b.check_out)} (${n} night${n > 1 ? 's' : ''})
-                  </div>
-                  <div style="font-size:11px;color:#94A3B8;margin-top:2px;">
-                    ID: ${b.booking_id} ${b.stay_group_id ? `· <span style="color:#6366F1;font-weight:700;">Group: ${escapeHtml(b.stay_group_id)}</span>` : ''} · Phone: ${b.phone || '-'}
-                  </div>
-                </div>
-                <div style="text-align:right;">
-                  <div style="font-weight:900;font-size:15px;color:#059669;">
-                    ₹${Number(b.total_amount || 0).toLocaleString('en-IN')}
-                  </div>
-                  <button class="btn-sm" style="background:#0F172A;color:#fff;border:none;padding:5px 12px;border-radius:6px;font-size:11px;font-weight:700;margin-top:4px;">
-                    Single Receipt →
-                  </button>
-                </div>
+        <div style="flex:1;overflow-y:auto;padding-right:4px;">
+          <!-- 🌟 PROMINENT TOP BANNER: ALL BOOKINGS EK SATH -->
+          <div style="background:linear-gradient(135deg, #1E1B4B 0%, #312E81 100%);color:#fff;border-radius:12px;padding:14px 18px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;box-shadow:0 4px 14px rgba(49,46,129,0.25);">
+            <div>
+              <div style="font-weight:900;font-size:15px;letter-spacing:0.3px;display:flex;align-items:center;gap:6px;">
+                <span>📑 RECEIPT: ALL BOOKINGS EK SATH</span>
+                <span style="background:#F59E0B;color:#0F172A;font-size:11px;padding:2px 8px;border-radius:999px;font-weight:900;">${bookings.length} Homestays · ₹${grandTotal.toLocaleString('en-IN')}</span>
               </div>
-            `;
+              <div style="font-size:12px;color:#C7D2FE;margin-top:4px;">
+                Guest <strong>${escapeHtml(guestName)}</strong> ki sabhi ${bookings.length} bookings ka single grand receipt ek sath open karein (All Dates Combined)
+              </div>
+            </div>
+            <button type="button" class="btn-sm" style="background:#F59E0B;color:#0F172A;font-weight:900;border:none;padding:10px 18px;border-radius:8px;cursor:pointer;white-space:nowrap;font-size:13px;box-shadow:0 2px 8px rgba(245,158,11,0.35);"
+              onclick="this.closest('.modal-overlay').remove();window.openMultiPropertyReceiptModal('${escapeHtml(cleanPhone(guestPhone))}')">
+              🌟 Open All Bookings Ek Sath →
+            </button>
+          </div>
+
+          <!-- 📅 Filter Between Dates Bar -->
+          <div style="background:#F8FAFC;border:1.5px solid #CBD5E1;border-radius:10px;padding:10px 14px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span style="font-weight:800;font-size:12px;color:#0F172A;display:flex;align-items:center;gap:4px;">
+                <span>📅</span> <span>Filter Dates:</span>
+              </span>
+              <input type="date" id="pkrFromDate" style="padding:5px 8px;border:1.5px solid #CBD5E1;border-radius:6px;font-size:12px;font-weight:700;color:#0F172A;" />
+              <span style="font-size:12px;font-weight:800;color:#64748B;">to</span>
+              <input type="date" id="pkrToDate" style="padding:5px 8px;border:1.5px solid #CBD5E1;border-radius:6px;font-size:12px;font-weight:700;color:#0F172A;" />
+              <button type="button" class="btn-sm" style="background:#0F172A;color:#fff;border:none;padding:6px 12px;border-radius:6px;font-size:11.5px;font-weight:800;cursor:pointer;" onclick="window.applyPickerDateFilter()">
+                🔍 Filter &amp; Combine
+              </button>
+            </div>
+            <button type="button" class="btn-sm" style="background:#4F46E5;color:#fff;border:none;padding:6px 14px;border-radius:6px;font-size:11.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:4px;" onclick="this.closest('.modal-overlay').remove();window.openCombinedReceiptByDateModal('${escapeHtml(cleanPhone(guestPhone))}')">
+              ⚙️ Custom Dates Tool →
+            </button>
+          </div>
+
+          ${sessionList.map(([grpKey, sBks]) => {
+            const isGroup = sBks.length > 1;
+            const sessionTot = sBks.reduce((s, b) => s + Number(b.total_amount || 0), 0);
+            const firstCi = sBks[0]?.check_in;
+            const lastCo = sBks[0]?.check_out;
+            const sIds = sBks.map(b => b.booking_id);
+
+            if (isGroup) {
+              return `
+                <div style="background:#F8FAFC;border:1.5px solid #C7D2FE;border-radius:12px;padding:14px 16px;margin-bottom:14px;box-shadow:0 2px 8px rgba(79,70,229,0.06);">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+                    <div>
+                      <div style="font-weight:900;font-size:14.5px;color:#1E1B4B;display:flex;align-items:center;gap:7px;">
+                        <span>🏢 Multi-Property Group Stay</span>
+                        <span style="background:#4F46E5;color:#fff;font-size:10.5px;padding:2px 8px;border-radius:999px;font-weight:800;">${sBks.length} Homestays</span>
+                      </div>
+                      <div style="font-size:12px;color:#475569;margin-top:3px;">
+                        📅 <strong>${formatDate(firstCi)} → ${formatDate(lastCo)}</strong> · Ref: <code style="color:#4F46E5;font-weight:700;">${escapeHtml(grpKey)}</code>
+                      </div>
+                    </div>
+                    <div style="text-align:right;">
+                      <div style="font-size:15px;font-weight:900;color:#059669;">₹${sessionTot.toLocaleString('en-IN')}</div>
+                      <button type="button" class="btn-sm" style="background:#4F46E5;color:#fff;font-weight:800;border:none;padding:7px 14px;border-radius:8px;cursor:pointer;font-size:11.5px;margin-top:4px;"
+                        onclick="this.closest('.modal-overlay').remove();window.openMultiPropertyReceiptModal(${grpKey.startsWith('GRP') ? `'${escapeHtml(grpKey)}'` : JSON.stringify(sIds).replace(/"/g, '&quot;')})">
+                        📑 Open ${sBks.length}-Property Group Receipt →
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Sub-list of individual rooms in this stay group -->
+                  <div style="font-size:11px;font-weight:800;color:#64748B;text-transform:uppercase;margin:8px 0 4px;letter-spacing:0.3px;">Included Homestays (${sBks.length}):</div>
+                  <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(240px, 1fr));gap:6px;">
+                    ${sBks.map(b => {
+                      const prop = b.rooms?.nickname || b.rooms?.property_name || b.room_id || 'Property';
+                      const unit = b.rooms?.unit_no ? ` (${b.rooms.unit_no})` : '';
+                      return `
+                        <div style="background:#fff;border:1px solid #E2E8F0;border-radius:6px;padding:6px 10px;display:flex;justify-content:space-between;align-items:center;">
+                          <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                            <span style="font-weight:700;font-size:11.5px;color:#0F172A;">${escapeHtml(prop)}${escapeHtml(unit)}</span>
+                            <span style="font-size:10.5px;color:#059669;font-weight:700;margin-left:4px;">₹${Number(b.total_amount||0).toLocaleString('en-IN')}</span>
+                          </div>
+                          <button class="btn-sm" style="background:#F1F5F9;color:#334155;border:1px solid #CBD5E1;padding:3px 7px;font-size:10px;font-weight:700;border-radius:4px;cursor:pointer;margin-left:6px;flex-shrink:0;"
+                            onclick="this.closest('.modal-overlay').remove();window.openBookingReceiptModal('${b.booking_id}', { forceSingle: true })" title="View individual flat receipt">
+                            Single Slip
+                          </button>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `;
+            } else {
+              const b = sBks[0];
+              const prop = b.rooms?.nickname || b.rooms?.property_name || b.room_id || 'Property';
+              const unit = b.rooms?.unit_no ? ` (${b.rooms.unit_no})` : '';
+              return `
+                <div style="border:1.5px solid #CBD5E1;border-radius:10px;padding:12px 14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;background:#fff;">
+                  <div>
+                    <div style="font-weight:800;font-size:14px;color:#0F172A;">
+                      🏠 ${escapeHtml(prop)}${escapeHtml(unit)} · <span style="font-size:12px;color:#64748B;">Single Homestay</span>
+                    </div>
+                    <div style="font-size:11.5px;color:#64748B;margin-top:2px;">
+                      📅 ${formatDate(b.check_in)} → ${formatDate(b.check_out)} · ID: ${b.booking_id}
+                    </div>
+                  </div>
+                  <div style="text-align:right;">
+                    <div style="font-weight:900;font-size:14px;color:#059669;">₹${Number(b.total_amount || 0).toLocaleString('en-IN')}</div>
+                    <button class="btn-sm" style="background:#0F172A;color:#fff;border:none;padding:5px 12px;border-radius:6px;font-size:11px;font-weight:700;margin-top:4px;"
+                      onclick="this.closest('.modal-overlay').remove();window.openBookingReceiptModal('${b.booking_id}', { forceSingle: true })">
+                      Open Receipt →
+                    </button>
+                  </div>
+                </div>
+              `;
+            }
           }).join('')}
+
+          ${sessionList.length > 1 ? `
+            <div style="margin-top:14px;background:#F1F5F9;border:1.5px dashed #94A3B8;border-radius:10px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <div>
+                <div style="font-weight:800;font-size:13px;color:#1E1B4B;">💼 Grand Ledger Statement (All Stays Combined)</div>
+                <div style="font-size:11.5px;color:#64748B;">Total ${bookings.length} homestays across all ${sessionList.length} stay sessions</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <span style="font-weight:900;font-size:15px;color:#0F172A;">₹${grandTotal.toLocaleString('en-IN')}</span>
+                <button type="button" class="btn-sm" style="background:#0F172A;color:#fff;font-weight:800;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;font-size:11.5px;"
+                  onclick="this.closest('.modal-overlay').remove();window.openMultiPropertyReceiptModal(${JSON.stringify(allIds).replace(/"/g, '&quot;')})">
+                  Grand Receipt →
+                </button>
+              </div>
+            </div>
+          ` : ''}
         </div>
       </div>
     `;
 
     document.body.appendChild(modal);
   }
+
+  // Window helper for date filtering in booking picker
+  window.applyPickerDateFilter = async function() {
+    const fVal = document.getElementById('pkrFromDate')?.value || '';
+    const tVal = document.getElementById('pkrToDate')?.value || '';
+    const bks = window._lastPickerBookings || [];
+    const phone = bks[0]?.phone || '';
+    if (!phone) {
+      alert('Guest phone not found.');
+      return;
+    }
+    const modal = document.getElementById('uhhBookingPickerModal');
+    if (modal) modal.remove();
+    await window.openCombinedReceiptForPhoneAndDates(phone, fVal, tVal);
+  };
+
+  // Window helper for date filtering inside multi-property receipt modal
+  window.applyReceiptDateFilter = async function() {
+    const fIn = document.getElementById('mrfFromDate');
+    const tIn = document.getElementById('mrfToDate');
+    const fVal = fIn ? fIn.value : '';
+    const tVal = tIn ? tIn.value : '';
+    const curData = window._activeMultiReceiptData || window._activeReceiptData;
+    if (!curData || !curData.phone) {
+      alert('Active guest phone not found to filter bookings.');
+      return;
+    }
+    const curModal = document.getElementById('uhhMultiBookingReceiptModal');
+    if (curModal) curModal.remove();
+    await window.openCombinedReceiptForPhoneAndDates(curData.phone, fVal, tVal);
+  };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 5C. DEDICATED MODAL: COMBINED RECEIPT BY PHONE & DATE RANGE
+  // Satisfies user requirement: "mobile no dalu and between ki date pooche
+  // from date - to date and uske between ki all booking ko fetch kare
+  // and combine receipt generate kare"
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  function filterBookingsByDates(bookings, fromDate, toDate) {
+    return (bookings || []).filter(b => {
+      const ci = b.check_in || '';
+      const co = b.check_out || ci;
+      if (fromDate && toDate) {
+        if (fromDate === toDate) {
+          return ci === fromDate || (ci <= fromDate && co > fromDate);
+        }
+        return (ci >= fromDate && ci <= toDate && co >= fromDate && (ci < toDate || ci === fromDate));
+      } else if (fromDate) {
+        return ci >= fromDate;
+      } else if (toDate) {
+        return ci <= toDate;
+      }
+      return true;
+    });
+  }
+
+  async function openCombinedReceiptForPhoneAndDates(phone, fromDate, toDate) {
+    if (!phone) {
+      alert('Please enter a valid guest phone number.');
+      return;
+    }
+
+    let loadingEl = document.createElement('div');
+    loadingEl.className = 'modal-overlay';
+    loadingEl.id = 'uhhCombinedQueryLoading';
+    loadingEl.innerHTML = `
+      <div class="modal-box" style="text-align:center;padding:26px;max-width:320px;">
+        <div style="font-size:32px;margin-bottom:8px;">⏳</div>
+        <div style="font-weight:800;font-size:15px;color:#0F172A;">Fetching Reservations…</div>
+        <div style="font-size:12px;color:#64748B;margin-top:4px;">Checking bookings for ${escapeHtml(phone)} ${fromDate ? `(${fromDate} → ${toDate || '...' })` : ''}</div>
+      </div>
+    `;
+    document.body.appendChild(loadingEl);
+
+    try {
+      let client = window.sb;
+      if (!client && typeof supabase !== 'undefined') {
+        const url = typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : window.SUPABASE_URL;
+        const key = typeof SUPABASE_ANON_KEY !== 'undefined' ? SUPABASE_ANON_KEY : window.SUPABASE_ANON_KEY;
+        if (url && key) client = supabase.createClient(url, key);
+      }
+      if (!client) throw new Error('Supabase client not initialized.');
+
+      const digits = cleanPhone(phone);
+      const last10 = digits.slice(-10);
+
+      const { data, error } = await client.from('guest_register')
+        .select('*, rooms(*)')
+        .or(`phone.ilike.%${last10}%,phone.eq.${digits}`)
+        .eq('is_cancelled', false)
+        .order('check_in', { ascending: true });
+
+      loadingEl.remove();
+
+      if (error) throw error;
+      if (!data || !data.length) {
+        alert(`No active bookings found for phone: ${phone}`);
+        return;
+      }
+
+      const matching = filterBookingsByDates(data, fromDate, toDate);
+
+      if (!matching.length) {
+        const proceedAll = confirm(`Between ${fromDate} and ${toDate} koi booking nahi mili, par is phone par ${data.length} dusri booking mili hain.\n\nKya aap sabhi ${data.length} bookings ka combined receipt dekhna chahte hain?`);
+        if (proceedAll) {
+          window.openMultiPropertyReceiptModal(data.map(b => b.booking_id));
+        } else {
+          window.openCombinedReceiptByDateModal(phone, fromDate, toDate);
+        }
+        return;
+      }
+
+      const matchingIds = matching.map(b => b.booking_id);
+      window.openMultiPropertyReceiptModal(matchingIds);
+    } catch(err) {
+      if (document.getElementById('uhhCombinedQueryLoading')) {
+        document.getElementById('uhhCombinedQueryLoading').remove();
+      }
+      alert('Error fetching combined receipt: ' + err.message);
+    }
+  }
+
+  async function openCombinedReceiptByDateModal(prefillPhone = '', prefillFrom = '', prefillTo = '') {
+    const existing = document.getElementById('uhhCombinedReceiptDateModal');
+    if (existing) existing.remove();
+
+    let initPhone = String(prefillPhone || '').trim();
+    if (!initPhone && window._activeReceiptData?.phone) {
+      initPhone = cleanPhone(window._activeReceiptData.phone);
+    }
+    if (!initPhone && typeof currentSelectedBookingPhone !== 'undefined') {
+      initPhone = currentSelectedBookingPhone;
+    }
+
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.id = 'uhhCombinedReceiptDateModal';
+    modal.style.zIndex = '99999';
+    modal.style.backdropFilter = 'blur(4px)';
+    modal.onclick = e => { if (e.target === modal) modal.remove(); };
+
+    modal.innerHTML = `
+      <div class="modal-box" style="max-width:700px;width:95%;padding:22px;border-radius:16px;background:#FFFFFF;max-height:94vh;display:flex;flex-direction:column;box-shadow:0 25px 50px -12px rgba(15,23,42,0.3);position:relative;">
+        
+        <!-- Prominent Close Button -->
+        <button type="button" class="modal-close-prominent" onclick="this.closest('.modal-overlay').remove()" title="Close (ESC)" style="position:absolute;top:14px;right:14px;background:#EF4444;border:none;color:#fff;border-radius:50%;width:32px;height:32px;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px rgba(239,68,68,0.3);z-index:10;font-size:16px;font-weight:900;">
+          ✕
+        </button>
+
+        <!-- Header -->
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;padding-bottom:12px;border-bottom:1.5px solid #F1F5F9;padding-right:40px;">
+          <div style="width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg, #0F172A 0%, #1E293B 100%);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 4px 10px rgba(15,23,42,0.25);flex-shrink:0;">
+            📑
+          </div>
+          <div style="min-width:0;flex:1;">
+            <h3 style="margin:0;font-size:17.5px;font-weight:900;color:#0F172A;line-height:1.25;">
+              Combined Booking Receipt (Phone + Dates)
+            </h3>
+            <div style="font-size:12px;color:#64748B;margin-top:2px;">
+              Mobile no. aur between ki dates dalein — uske beech ki sabhi bookings fetch kar single combined grand receipt generate karein.
+            </div>
+          </div>
+        </div>
+
+        <!-- Input Form Section -->
+        <div style="background:#F8FAFC;border:1.5px solid #E2E8F0;border-radius:12px;padding:14px 16px;margin-bottom:14px;">
+          <!-- Phone Row -->
+          <div style="margin-bottom:12px;">
+            <label style="display:block;font-size:11.5px;font-weight:800;color:#334155;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:5px;">
+              📱 Guest Mobile Number:
+            </label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input type="tel" id="crbInputPhone" value="${escapeHtml(initPhone)}" placeholder="e.g. 9044276377" 
+                style="flex:1;padding:9px 12px;border:1.5px solid #CBD5E1;border-radius:8px;font-size:14px;font-weight:700;color:#0F172A;background:#fff;outline:none;" 
+                oninput="window._debouncedFetchCombinedReceiptBookings && window._debouncedFetchCombinedReceiptBookings()"
+                onkeydown="if(event.key==='Enter') window._fetchCombinedReceiptBookings && window._fetchCombinedReceiptBookings();" />
+              <button type="button" class="btn-sm" onclick="window._fetchCombinedReceiptBookings && window._fetchCombinedReceiptBookings()" style="background:#0F172A;color:#fff;font-weight:800;padding:9px 16px;border-radius:8px;border:none;cursor:pointer;white-space:nowrap;font-size:12.5px;display:inline-flex;align-items:center;gap:4px;">
+                <span>🔍</span> <span>Fetch Bookings</span>
+              </button>
+            </div>
+            <!-- Quick Guest Shortcut Chips -->
+            <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center;">
+              <span style="font-size:11px;color:#64748B;font-weight:700;">Quick Chip:</span>
+              <button type="button" style="background:#EEF2FF;border:1px solid #C7D2FE;color:#4F46E5;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:800;cursor:pointer;" onclick="document.getElementById('crbInputPhone').value='9044276377';window._fetchCombinedReceiptBookings();">
+                9044276377 (Heritage Garden)
+              </button>
+            </div>
+          </div>
+
+          <!-- Date Range Row (From Date - To Date) -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:10px;">
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:800;color:#334155;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:5px;">
+                📅 From Date (Check-in start):
+              </label>
+              <input type="date" id="crbInputFrom" value="${escapeHtml(prefillFrom)}" 
+                style="width:100%;padding:8px 10px;border:1.5px solid #CBD5E1;border-radius:8px;font-size:13px;font-weight:700;color:#0F172A;background:#fff;box-sizing:border-box;"
+                onchange="window._filterAndRenderCombinedPreview && window._filterAndRenderCombinedPreview()" />
+            </div>
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:800;color:#334155;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:5px;">
+                📅 To Date (Check-out limit):
+              </label>
+              <input type="date" id="crbInputTo" value="${escapeHtml(prefillTo)}" 
+                style="width:100%;padding:8px 10px;border:1.5px solid #CBD5E1;border-radius:8px;font-size:13px;font-weight:700;color:#0F172A;background:#fff;box-sizing:border-box;"
+                onchange="window._filterAndRenderCombinedPreview && window._filterAndRenderCombinedPreview()" />
+            </div>
+          </div>
+
+          <!-- Quick Date Preset Chips Bar -->
+          <div id="crbQuickPresetsBar" style="display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:4px 0 2px;">
+            <!-- Dynamically populated when bookings are fetched -->
+          </div>
+        </div>
+
+        <!-- Live Bookings Preview Container -->
+        <div id="crbLivePreviewWrap" style="flex:1;overflow-y:auto;padding-right:4px;min-height:160px;display:flex;flex-direction:column;">
+          <div style="text-align:center;padding:34px 10px;color:#64748B;">
+            <div style="font-size:30px;margin-bottom:6px;">🔍</div>
+            <div style="font-weight:700;font-size:13px;">Guest ka mobile number dalein aur <strong>Fetch Bookings</strong> par click karein</div>
+          </div>
+        </div>
+
+        <!-- Footer / Action Bar -->
+        <div style="margin-top:14px;padding-top:12px;border-top:1.5px solid #F1F5F9;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div id="crbSelectionSummary" style="font-size:12.5px;font-weight:800;color:#0F172A;">
+            0 Homestays Selected
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="btn-sm" onclick="this.closest('.modal-overlay').remove()" style="background:#F1F5F9;color:#475569;border:1px solid #CBD5E1;padding:8px 14px;border-radius:8px;font-weight:700;cursor:pointer;">
+              Cancel
+            </button>
+            <button type="button" id="crbBtnGenerate" onclick="window._executeGenerateCombinedReceipt()" disabled style="background:#0F172A;color:#fff;border:none;padding:9px 18px;border-radius:8px;font-weight:900;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 4px 12px rgba(15,23,42,0.25);opacity:0.6;">
+              <span>📑 Generate Combined Receipt Ek Sath →</span>
+            </button>
+          </div>
+        </div>
+
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    const escReceiptDate = (e) => {
+      if (e.key === 'Escape' || e.keyCode === 27) {
+        modal.remove();
+        window.removeEventListener('keydown', escReceiptDate);
+      }
+    };
+    window.addEventListener('keydown', escReceiptDate);
+
+    // Initial trigger if phone exists
+    if (initPhone) {
+      setTimeout(() => {
+        window._fetchCombinedReceiptBookings();
+      }, 80);
+    }
+  }
+
+  // Live Fetch & Dynamic Filtering Helpers
+  let _fetchDebounceTimer = null;
+  window._debouncedFetchCombinedReceiptBookings = function() {
+    clearTimeout(_fetchDebounceTimer);
+    _fetchDebounceTimer = setTimeout(() => {
+      window._fetchCombinedReceiptBookings();
+    }, 350);
+  };
+
+  window._fetchCombinedReceiptBookings = async function() {
+    const pInput = document.getElementById('crbInputPhone');
+    if (!pInput) return;
+    const rawVal = pInput.value.trim();
+    const digits = cleanPhone(rawVal);
+    if (digits.length < 4) return;
+
+    const wrap = document.getElementById('crbLivePreviewWrap');
+    if (wrap) {
+      wrap.innerHTML = `
+        <div style="text-align:center;padding:30px 10px;color:#64748B;">
+          <div style="font-size:32px;margin-bottom:8px;">⏳</div>
+          <div style="font-weight:800;font-size:14px;color:#0F172A;">Loading all bookings for ${escapeHtml(rawVal)}…</div>
+        </div>
+      `;
+    }
+
+    try {
+      let client = window.sb;
+      if (!client && typeof supabase !== 'undefined') {
+        const url = typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : window.SUPABASE_URL;
+        const key = typeof SUPABASE_ANON_KEY !== 'undefined' ? SUPABASE_ANON_KEY : window.SUPABASE_ANON_KEY;
+        if (url && key) client = supabase.createClient(url, key);
+      }
+      if (!client) throw new Error('Supabase client not initialized.');
+
+      const last10 = digits.slice(-10);
+      const { data, error } = await client.from('guest_register')
+        .select('*, rooms(*)')
+        .or(`phone.ilike.%${last10}%,phone.eq.${digits}`)
+        .eq('is_cancelled', false)
+        .order('check_in', { ascending: true });
+
+      if (error) throw error;
+
+      window._rawFetchedBookings = data || [];
+
+      // Render preset chips based on discovered stays
+      const presetsBar = document.getElementById('crbQuickPresetsBar');
+      if (presetsBar) {
+        if (!data || !data.length) {
+          presetsBar.innerHTML = `<span style="font-size:11.5px;color:#EF4444;font-weight:700;">⚠️ Koi active booking nahi mili is phone par.</span>`;
+        } else {
+          // Cluster by stay dates
+          const clusters = new Map();
+          for (const b of data) {
+            const k = `${b.check_in || ''}_${b.check_out || ''}`;
+            if (!clusters.has(k)) clusters.set(k, []);
+            clusters.get(k).push(b);
+          }
+
+          let chipsHtml = `
+            <span style="font-size:11px;font-weight:800;color:#64748B;display:inline-flex;align-items:center;padding-right:4px;">Stays Found:</span>
+          `;
+
+          clusters.forEach((bks, k) => {
+            const ci = bks[0]?.check_in;
+            const co = bks[0]?.check_out;
+            const tot = bks.reduce((s, b) => s + (b.total_amount || 0), 0);
+            const label = `${formatDate(ci).slice(0, 6)} - ${formatDate(co).slice(0, 6)} (${bks.length} Flats · ₹${Math.round(tot/1000)}k)`;
+            chipsHtml += `
+              <button type="button" onclick="window._setPresetDates('${ci}','${co}')" style="background:#EEF2FF;border:1px solid #C7D2FE;color:#4F46E5;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;transition:all 0.15s ease;">
+                ⚡ ${escapeHtml(label)}
+              </button>
+            `;
+          });
+
+          if (data.length > 1) {
+            const grand = data.reduce((s, b) => s + (b.total_amount || 0), 0);
+            chipsHtml += `
+              <button type="button" onclick="window._setPresetDates('','')" style="background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:900;cursor:pointer;white-space:nowrap;">
+                🌟 All ${data.length} Bookings (₹${grand.toLocaleString('en-IN')})
+              </button>
+            `;
+          }
+          presetsBar.innerHTML = chipsHtml;
+        }
+      }
+
+      window._filterAndRenderCombinedPreview();
+    } catch(err) {
+      if (wrap) {
+        wrap.innerHTML = `
+          <div style="text-align:center;padding:20px;color:#EF4444;">
+            <div style="font-size:24px;">⚠️</div>
+            <div style="font-weight:700;font-size:13px;margin-top:4px;">Failed to fetch bookings: ${escapeHtml(err.message)}</div>
+          </div>
+        `;
+      }
+    }
+  };
+
+  window._setPresetDates = function(fromD, toD) {
+    const fIn = document.getElementById('crbInputFrom');
+    const tIn = document.getElementById('crbInputTo');
+    if (fIn) fIn.value = fromD || '';
+    if (tIn) tIn.value = toD || '';
+    window._filterAndRenderCombinedPreview();
+  };
+
+  window._filterAndRenderCombinedPreview = function() {
+    const wrap = document.getElementById('crbLivePreviewWrap');
+    if (!wrap) return;
+
+    const fIn = document.getElementById('crbInputFrom');
+    const tIn = document.getElementById('crbInputTo');
+    const fromD = fIn ? fIn.value : '';
+    const toD = tIn ? tIn.value : '';
+
+    const allBks = window._rawFetchedBookings || [];
+    if (!allBks.length) {
+      wrap.innerHTML = `
+        <div style="text-align:center;padding:30px 10px;color:#94A3B8;">
+          <div style="font-size:28px;margin-bottom:6px;">📭</div>
+          <div style="font-weight:700;font-size:13px;">Koi active booking available nahi hai.</div>
+        </div>
+      `;
+      window._updateCombinedReceiptSummary(0, 0);
+      return;
+    }
+
+    const matching = filterBookingsByDates(allBks, fromD, toD);
+
+    if (!matching.length) {
+      wrap.innerHTML = `
+        <div style="background:#FFFBEB;border:1.5px solid #FDE68A;border-radius:12px;padding:20px;text-align:center;color:#92400E;">
+          <div style="font-size:28px;margin-bottom:6px;">⚠️</div>
+          <div style="font-weight:900;font-size:14px;">Selected dates (${fromD} to ${toD}) ke between koi booking nahi mili.</div>
+          <div style="font-size:12px;margin-top:4px;">Is guest ki total ${allBks.length} bookings dusri dates par hain.</div>
+          <button type="button" class="btn-sm" onclick="window._setPresetDates('','')" style="margin-top:10px;background:#0F172A;color:#fff;border:none;padding:6px 14px;border-radius:6px;font-weight:800;cursor:pointer;">
+            🌟 View All ${allBks.length} Bookings Ek Sath
+          </button>
+        </div>
+      `;
+      window._updateCombinedReceiptSummary(0, 0);
+      return;
+    }
+
+    const gName = matching[0]?.guest_name || allBks[0]?.guest_name || 'Guest';
+    const sumTotal = matching.reduce((s, b) => s + (b.total_amount || 0), 0);
+    const sumAdvance = matching.reduce((s, b) => s + (b.advance_amount || 0), 0);
+
+    let html = `
+      <div style="background:#F0FDF4;border:1.5px solid #86EFAC;border-radius:10px;padding:10px 14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div>
+          <div style="font-weight:900;font-size:13.5px;color:#166534;display:flex;align-items:center;gap:6px;">
+            <span>✓ ${matching.length} Homestays Matched</span>
+            <span style="font-size:11px;background:#DCFCE7;color:#15803D;padding:2px 8px;border-radius:999px;font-weight:800;">${escapeHtml(gName)}</span>
+          </div>
+          <div style="font-size:11.5px;color:#15803D;margin-top:2px;">
+            ${fromD && toD ? `Stay range: <strong>${formatDate(fromD)} → ${formatDate(toD)}</strong>` : 'All Dates Combined'}
+          </div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:15px;font-weight:900;color:#166534;">₹${sumTotal.toLocaleString('en-IN')}</div>
+          <button type="button" onclick="window._toggleSelectAllCombinedPreview(true)" style="background:none;border:none;color:#047857;font-size:11px;font-weight:800;cursor:pointer;padding:0;text-decoration:underline;">
+            Select All
+          </button>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+    `;
+
+    matching.forEach((b, idx) => {
+      const pName = b.rooms?.nickname || b.rooms?.property_name || b.room_id || 'Property';
+      const uNo = b.rooms?.unit_no ? ` (${b.rooms.unit_no})` : '';
+      const bTotal = Number(b.total_amount || 0);
+      const bAdv = Number(b.advance_amount || 0);
+
+      html += `
+        <label for="crb_bk_${b.booking_id}" style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:#FFFFFF;border:1.5px solid #E2E8F0;border-radius:10px;cursor:pointer;transition:border-color 0.15s ease;" onmouseenter="this.style.borderColor='#3B82F6'" onmouseleave="this.style.borderColor='#E2E8F0'">
+          <input type="checkbox" id="crb_bk_${b.booking_id}" class="crb-check-item" value="${b.booking_id}" data-amount="${bTotal}" checked 
+            style="width:18px;height:18px;cursor:pointer;accent-color:#0F172A;" 
+            onchange="window._onCombinedItemCheckChange()" />
+          <div style="min-width:0;flex:1;">
+            <div style="font-weight:800;font-size:13.5px;color:#0F172A;display:flex;align-items:center;gap:6px;">
+              <span>🏠 ${escapeHtml(pName)}${escapeHtml(uNo)}</span>
+              <span style="font-size:10.5px;color:#64748B;font-weight:600;">#${b.booking_id.slice(-6)}</span>
+            </div>
+            <div style="font-size:11.5px;color:#64748B;margin-top:2px;">
+              📅 ${formatDate(b.check_in)} → ${formatDate(b.check_out)} (${calcNights(b.check_in, b.check_out)}N)
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-weight:900;font-size:14px;color:#059669;">₹${bTotal.toLocaleString('en-IN')}</div>
+            <div style="font-size:10.5px;color:#64748B;">Paid: ₹${bAdv.toLocaleString('en-IN')}</div>
+          </div>
+        </label>
+      `;
+    });
+
+    html += `</div>`;
+    wrap.innerHTML = html;
+
+    window._updateCombinedReceiptSummary(matching.length, sumTotal);
+  };
+
+  window._onCombinedItemCheckChange = function() {
+    const checked = Array.from(document.querySelectorAll('.crb-check-item:checked'));
+    const tot = checked.reduce((s, cb) => s + Number(cb.dataset.amount || 0), 0);
+    window._updateCombinedReceiptSummary(checked.length, tot);
+  };
+
+  window._toggleSelectAllCombinedPreview = function(forceChecked = true) {
+    document.querySelectorAll('.crb-check-item').forEach(cb => cb.checked = forceChecked);
+    window._onCombinedItemCheckChange();
+  };
+
+  window._updateCombinedReceiptSummary = function(count, total) {
+    const summary = document.getElementById('crbSelectionSummary');
+    const btn = document.getElementById('crbBtnGenerate');
+    if (summary) {
+      summary.innerHTML = count > 0 
+        ? `<strong>${count} Homestays Selected</strong> · Total: <span style="color:#059669;font-weight:900;font-size:13.5px;">₹${total.toLocaleString('en-IN')}</span>`
+        : `<span style="color:#94A3B8;">0 Homestays Selected</span>`;
+    }
+    if (btn) {
+      btn.disabled = count === 0;
+      btn.style.opacity = count > 0 ? '1' : '0.6';
+      btn.innerHTML = count > 0 
+        ? `<span>📑 Generate Combined Receipt (${count} Flats · ₹${total.toLocaleString('en-IN')}) →</span>`
+        : `<span>📑 Generate Combined Receipt Ek Sath →</span>`;
+    }
+  };
+
+  window._executeGenerateCombinedReceipt = function() {
+    const checked = Array.from(document.querySelectorAll('.crb-check-item:checked')).map(cb => cb.value);
+    if (!checked.length) {
+      alert('Kripya kam se kam 1 booking select karein.');
+      return;
+    }
+    const modal = document.getElementById('uhhCombinedReceiptDateModal');
+    if (modal) modal.remove();
+
+    window.openMultiPropertyReceiptModal(checked);
+  };
 
   // Render the Full Interactive Receipt Modal
   function renderReceiptModal(data) {
@@ -2703,22 +3758,16 @@ ${propertiesList}
             <button type="button" class="btn-sm" style="background:#B45309;color:#fff;font-weight:700;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;" onclick="window.printBookingReceipt('receiptPrintArea', '${escapeHtml(docTitle).replace(/'/g, "\\'")}')">
               🖨️ Print / Save PDF
             </button>
-            <button type="button" class="btn-sm" style="background:#92400E;color:#fff;font-weight:700;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;" onclick="window.shareSlipAsImage('receiptPrintArea', 'Payment_Slip_${escapeHtml(data.booking.booking_id)}', window._activeSingleReceiptData)">
-              📸 Share as Image (Preview)
-            </button>
-            <button type="button" class="btn-sm" style="background:#25D366;color:#fff;font-weight:800;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;" onclick="window.sendReceiptWhatsApp('${escapeHtml(data.booking.phone || '')}', document.getElementById('receiptWaHidden').value)">
-              💬 Send on WhatsApp
-            </button>
-            <button type="button" class="btn-sm" style="background:#334155;color:#fff;font-weight:700;border:none;padding:7px 12px;border-radius:6px;cursor:pointer;" onclick="navigator.clipboard.writeText(document.getElementById('receiptWaHidden').value);if(window.fsn?.success) fsn.success('Copied','Receipt text copied to clipboard!'); else alert('Receipt text copied!');">
-              📋 Copy Text
+            <button type="button" class="btn-sm" style="background:#0284C7;color:#fff;font-weight:800;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;box-shadow:0 2px 6px rgba(2,132,199,0.3);" onclick="window.downloadReceiptPNG('receiptPrintArea', '${escapeHtml(getReceiptFilename(data))}', window._activeSingleReceiptData)" title="Download high-resolution receipt PNG (500 DPI Ultra HD Quality)">
+              📥 Download PNG
             </button>
             <button type="button" class="btn-sm" style="background:#4F46E5;color:#fff;font-weight:700;border:none;padding:7px 12px;border-radius:6px;cursor:pointer;" onclick="this.closest('.modal-overlay').remove();window.openMultiPropertyReceiptModal('${data.booking.stay_group_id || data.booking.phone || data.booking.booking_id}')" title="View Combined Multi-Property Receipt for this guest / group">
               🏢 Combined Group Receipt
             </button>
-            <button type="button" class="btn-sm outline" style="background:transparent;color:#38BDF8;border:1px solid #92400E;padding:7px 10px;font-size:11.5px;font-weight:700;" onclick="const m=this.closest('.modal-overlay');if(m)m.remove();if(window.openWithoutGSTInvoiceModal){window.openWithoutGSTInvoiceModal('${data.booking.booking_id}');}">
+            <button type="button" class="btn-sm outline" style="background:transparent;color:#38BDF8;border:1px solid #0284C7;padding:7px 10px;font-size:11.5px;font-weight:700;" onclick="const m=this.closest('.modal-overlay').remove();if(window.openWithoutGSTInvoiceModal){window.openWithoutGSTInvoiceModal('${data.booking.booking_id}');}">
               📄 Without GST Invoice
             </button>
-            <button type="button" class="btn-sm outline" style="background:transparent;color:#FDE047;border:1px solid #B45309;padding:7px 10px;font-size:11.5px;font-weight:700;" onclick="const m=this.closest('.modal-overlay');if(m)m.remove();if(window.openGSTInvoiceModal){window.openGSTInvoiceModal('${data.booking.booking_id}');}">
+            <button type="button" class="btn-sm outline" style="background:transparent;color:#FDE047;border:1px solid #B45309;padding:7px 10px;font-size:11.5px;font-weight:700;" onclick="const m=this.closest('.modal-overlay').remove();if(window.openGSTInvoiceModal){window.openGSTInvoiceModal('${data.booking.booking_id}');}">
               🧾 GST Tax Invoice
             </button>
           </div>
@@ -2953,458 +4002,6 @@ ${propertiesList}
     }
   };
 
-  async function openCombinedReceiptForPhoneAndDates(phone, fromDate, toDate) {
-    if (!phone) {
-      alert('Please enter a valid guest phone number.');
-      return;
-    }
-
-    let loadingEl = document.createElement('div');
-    loadingEl.className = 'modal-overlay';
-    loadingEl.id = 'uhhCombinedQueryLoading';
-    loadingEl.innerHTML = `
-      <div class="modal-box" style="text-align:center;padding:26px;max-width:320px;">
-        <div style="font-size:32px;margin-bottom:8px;">⏳</div>
-        <div style="font-weight:800;font-size:15px;color:#0F172A;">Fetching Reservations…</div>
-        <div style="font-size:12px;color:#64748B;margin-top:4px;">Checking bookings for ${escapeHtml(phone)} ${fromDate ? `(${fromDate} → ${toDate || '...' })` : ''}</div>
-      </div>
-    `;
-    document.body.appendChild(loadingEl);
-
-    try {
-      let client = window.sb;
-      if (!client && typeof supabase !== 'undefined') {
-        const url = typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : window.SUPABASE_URL;
-        const key = typeof SUPABASE_ANON_KEY !== 'undefined' ? SUPABASE_ANON_KEY : window.SUPABASE_ANON_KEY;
-        if (url && key) client = supabase.createClient(url, key);
-      }
-      if (!client) throw new Error('Supabase client not initialized.');
-
-      const digits = cleanPhone(phone);
-      const last10 = digits.slice(-10);
-
-      const { data, error } = await client.from('guest_register')
-        .select('*, rooms(*)')
-        .or(`phone.ilike.%${last10}%,guest_phone.ilike.%${last10}%,notes.ilike.%${last10}%`)
-        .eq('is_cancelled', false)
-        .order('check_in', { ascending: true });
-
-      loadingEl.remove();
-
-      if (error) throw error;
-      if (!data || !data.length) {
-        alert(`No active bookings found for phone: ${phone}`);
-        return;
-      }
-
-      const matching = filterBookingsByDates(data, fromDate, toDate);
-
-      if (!matching.length) {
-        const proceedAll = confirm(`Between ${fromDate} and ${toDate} koi booking nahi mili, par is phone par ${data.length} dusri booking mili hain.\n\nKya aap sabhi ${data.length} bookings ka combined receipt dekhna chahte hain?`);
-        if (proceedAll) {
-          window.openMultiPropertyReceiptModal(data.map(b => b.booking_id));
-        } else {
-          window.openCombinedReceiptByDateModal(phone, fromDate, toDate);
-        }
-        return;
-      }
-
-      const matchingIds = matching.map(b => b.booking_id);
-      window.openMultiPropertyReceiptModal(matchingIds);
-    } catch(err) {
-      if (document.getElementById('uhhCombinedQueryLoading')) {
-        document.getElementById('uhhCombinedQueryLoading').remove();
-      }
-      alert('Error fetching combined receipt: ' + err.message);
-    }
-  }
-
-  async function openCombinedReceiptByDateModal(prefillPhone = '', prefillFrom = '', prefillTo = '') {
-    const existing = document.getElementById('uhhCombinedReceiptDateModal');
-    if (existing) existing.remove();
-
-    let initPhone = String(prefillPhone || '').trim();
-    if (!initPhone && window._activeReceiptData?.phone) {
-      initPhone = cleanPhone(window._activeReceiptData.phone);
-    }
-    if (!initPhone && typeof currentSelectedBookingPhone !== 'undefined') {
-      initPhone = currentSelectedBookingPhone;
-    }
-
-    const modal = document.createElement('div');
-    modal.className = 'modal-overlay';
-    modal.id = 'uhhCombinedReceiptDateModal';
-    modal.style.zIndex = '99999';
-    modal.style.backdropFilter = 'blur(4px)';
-    modal.onclick = e => { if (e.target === modal) modal.remove(); };
-
-    modal.innerHTML = `
-      <div class="modal-box" style="max-width:700px;width:95%;padding:22px;border-radius:16px;background:#FFFFFF;max-height:94vh;display:flex;flex-direction:column;box-shadow:0 25px 50px -12px rgba(15,23,42,0.3);position:relative;">
-        
-        <!-- Prominent Close Button -->
-        <button type="button" class="modal-close-prominent" onclick="this.closest('.modal-overlay').remove()" title="Close (ESC)" style="position:absolute;top:14px;right:14px;background:#EF4444;border:none;color:#fff;border-radius:50%;width:32px;height:32px;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px rgba(239,68,68,0.3);z-index:10;font-size:16px;font-weight:900;">
-          ✕
-        </button>
-
-        <!-- Header -->
-        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;padding-bottom:12px;border-bottom:1.5px solid #F1F5F9;padding-right:40px;">
-          <div style="width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg, #78350F 0%, #B45309 100%);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 4px 10px rgba(180,83,9,0.25);flex-shrink:0;">
-            📑
-          </div>
-          <div style="min-width:0;flex:1;">
-            <h3 style="margin:0;font-size:17.5px;font-weight:900;color:#78350F;line-height:1.25;">
-              Combined Booking Receipt (Phone + Dates)
-            </h3>
-            <div style="font-size:12px;color:#64748B;margin-top:2px;">
-              Mobile no. aur between ki dates dalein — uske beech ki sabhi bookings fetch kar single combined grand receipt generate karein.
-            </div>
-          </div>
-        </div>
-
-        <!-- Input Form Section -->
-        <div style="background:#FFFBEB;border:1.5px solid #FED7AA;border-radius:12px;padding:14px 16px;margin-bottom:14px;">
-          <!-- Phone Row -->
-          <div style="margin-bottom:12px;">
-            <label style="display:block;font-size:11.5px;font-weight:800;color:#92400E;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:5px;">
-              📱 Guest Mobile Number:
-            </label>
-            <div style="display:flex;gap:8px;align-items:center;">
-              <input type="tel" id="crbInputPhone" value="${escapeHtml(initPhone)}" placeholder="e.g. 9807486555" 
-                style="flex:1;padding:9px 12px;border:1.5px solid #CBD5E1;border-radius:8px;font-size:14px;font-weight:700;color:#0F172A;background:#fff;outline:none;" 
-                oninput="window._debouncedFetchCombinedReceiptBookings && window._debouncedFetchCombinedReceiptBookings()"
-                onkeydown="if(event.key==='Enter') window._fetchCombinedReceiptBookings && window._fetchCombinedReceiptBookings();" />
-              <button type="button" class="btn-sm" onclick="window._fetchCombinedReceiptBookings && window._fetchCombinedReceiptBookings()" style="background:#B45309;color:#fff;font-weight:800;padding:9px 16px;border-radius:8px;border:none;cursor:pointer;white-space:nowrap;font-size:12.5px;display:inline-flex;align-items:center;gap:4px;">
-                <span>🔍</span> <span>Fetch Bookings</span>
-              </button>
-            </div>
-            <!-- Quick Guest Shortcut Chips -->
-            <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center;">
-              <span style="font-size:11px;color:#78350F;font-weight:700;">Quick Chip:</span>
-              <button type="button" style="background:#FEF3C7;border:1.5px solid #FDE68A;color:#92400E;border-radius:999px;padding:3px 12px;font-size:11.5px;font-weight:800;cursor:pointer;" onclick="document.getElementById('crbInputPhone').value='9807486555';window._fetchCombinedReceiptBookings();">
-                📱 9807486555 (Mr. Anwar Ahmad / Roost Stays)
-              </button>
-            </div>
-          </div>
-
-          <!-- Date Range Row (From Date - To Date) -->
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:10px;">
-            <div>
-              <label style="display:block;font-size:11.5px;font-weight:800;color:#92400E;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:5px;">
-                📅 From Date (Check-in start):
-              </label>
-              <input type="date" id="crbInputFrom" value="${escapeHtml(prefillFrom)}" 
-                style="width:100%;padding:8px 10px;border:1.5px solid #CBD5E1;border-radius:8px;font-size:13px;font-weight:700;color:#0F172A;background:#fff;box-sizing:border-box;"
-                onchange="window._filterAndRenderCombinedPreview && window._filterAndRenderCombinedPreview()" />
-            </div>
-            <div>
-              <label style="display:block;font-size:11.5px;font-weight:800;color:#92400E;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:5px;">
-                📅 To Date (Check-out limit):
-              </label>
-              <input type="date" id="crbInputTo" value="${escapeHtml(prefillTo)}" 
-                style="width:100%;padding:8px 10px;border:1.5px solid #CBD5E1;border-radius:8px;font-size:13px;font-weight:700;color:#0F172A;background:#fff;box-sizing:border-box;"
-                onchange="window._filterAndRenderCombinedPreview && window._filterAndRenderCombinedPreview()" />
-            </div>
-          </div>
-
-          <!-- Quick Date Preset Chips Bar -->
-          <div id="crbQuickPresetsBar" style="display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:4px 0 2px;">
-            <!-- Dynamically populated when bookings are fetched -->
-          </div>
-        </div>
-
-        <!-- Live Bookings Preview Container -->
-        <div id="crbLivePreviewWrap" style="flex:1;overflow-y:auto;padding-right:4px;min-height:160px;display:flex;flex-direction:column;">
-          <div style="text-align:center;padding:34px 10px;color:#64748B;">
-            <div style="font-size:30px;margin-bottom:6px;">🔍</div>
-            <div style="font-weight:700;font-size:13px;">Guest ka mobile number dalein aur <strong>Fetch Bookings</strong> par click karein</div>
-          </div>
-        </div>
-
-        <!-- Footer / Action Bar -->
-        <div style="margin-top:14px;padding-top:12px;border-top:1.5px solid #F1F5F9;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-          <div id="crbSelectionSummary" style="font-size:12.5px;font-weight:800;color:#78350F;">
-            0 Homestays Selected
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <button type="button" class="btn-sm" onclick="this.closest('.modal-overlay').remove()" style="background:#F1F5F9;color:#475569;border:1px solid #CBD5E1;padding:8px 14px;border-radius:8px;font-weight:700;cursor:pointer;">
-              Cancel
-            </button>
-            <button type="button" id="crbBtnGenerate" onclick="window._executeGenerateCombinedReceipt()" disabled style="background:#B45309;color:#fff;border:none;padding:9px 18px;border-radius:8px;font-weight:900;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 4px 12px rgba(180,83,9,0.25);opacity:0.6;">
-              <span>📑 Generate Combined Receipt Ek Sath →</span>
-            </button>
-          </div>
-        </div>
-
-      </div>
-    `;
-
-    document.body.appendChild(modal);
-
-    const escReceiptDate = (e) => {
-      if (e.key === 'Escape' || e.keyCode === 27) {
-        modal.remove();
-        window.removeEventListener('keydown', escReceiptDate);
-      }
-    };
-    window.addEventListener('keydown', escReceiptDate);
-
-    // Initial trigger if phone exists
-    if (initPhone) {
-      setTimeout(() => {
-        window._fetchCombinedReceiptBookings();
-      }, 80);
-    }
-  }
-
-  // Live Fetch & Dynamic Filtering Helpers
-  let _fetchDebounceTimer = null;
-  window._debouncedFetchCombinedReceiptBookings = function() {
-    clearTimeout(_fetchDebounceTimer);
-    _fetchDebounceTimer = setTimeout(() => {
-      window._fetchCombinedReceiptBookings();
-    }, 350);
-  };
-
-  window._fetchCombinedReceiptBookings = async function() {
-    const pInput = document.getElementById('crbInputPhone');
-    if (!pInput) return;
-    const rawVal = pInput.value.trim();
-    const digits = cleanPhone(rawVal);
-    if (digits.length < 4) return;
-
-    const wrap = document.getElementById('crbLivePreviewWrap');
-    if (wrap) {
-      wrap.innerHTML = `
-        <div style="text-align:center;padding:30px 10px;color:#64748B;">
-          <div style="font-size:32px;margin-bottom:8px;">⏳</div>
-          <div style="font-weight:800;font-size:14px;color:#0F172A;">Loading all bookings for ${escapeHtml(rawVal)}…</div>
-        </div>
-      `;
-    }
-
-    try {
-      let client = window.sb;
-      if (!client && typeof supabase !== 'undefined') {
-        const url = typeof SUPABASE_URL !== 'undefined' ? SUPABASE_URL : window.SUPABASE_URL;
-        const key = typeof SUPABASE_ANON_KEY !== 'undefined' ? SUPABASE_ANON_KEY : window.SUPABASE_ANON_KEY;
-        if (url && key) client = supabase.createClient(url, key);
-      }
-      if (!client) throw new Error('Supabase client not initialized.');
-
-      const last10 = digits.slice(-10);
-      const { data, error } = await client.from('guest_register')
-        .select('*, rooms(*)')
-        .or(`phone.ilike.%${last10}%,guest_phone.ilike.%${last10}%,notes.ilike.%${last10}%`)
-        .eq('is_cancelled', false)
-        .order('check_in', { ascending: true });
-
-      if (error) throw error;
-
-      window._rawFetchedBookings = data || [];
-
-      // Render preset chips based on discovered stays
-      const presetsBar = document.getElementById('crbQuickPresetsBar');
-      if (presetsBar) {
-        if (!data || !data.length) {
-          presetsBar.innerHTML = `<span style="font-size:11.5px;color:#EF4444;font-weight:700;">⚠️ Koi active booking nahi mili is phone par.</span>`;
-        } else {
-          // Cluster by stay dates
-          const clusters = new Map();
-          for (const b of data) {
-            const k = `${b.check_in || ''}_${b.check_out || ''}`;
-            if (!clusters.has(k)) clusters.set(k, []);
-            clusters.get(k).push(b);
-          }
-
-          let chipsHtml = `
-            <span style="font-size:11px;font-weight:800;color:#64748B;display:inline-flex;align-items:center;padding-right:4px;">Stays Found:</span>
-          `;
-
-          clusters.forEach((bks, k) => {
-            const ci = bks[0]?.check_in;
-            const co = bks[0]?.check_out;
-            const tot = bks.reduce((s, b) => s + (b.total_amount || 0), 0);
-            const label = `${formatDate(ci).slice(0, 6)} - ${formatDate(co).slice(0, 6)} (${bks.length} Flats · ₹${Math.round(tot/1000)}k)`;
-            chipsHtml += `
-              <button type="button" onclick="window._setPresetDates('${ci}','${co}')" style="background:#EEF2FF;border:1px solid #C7D2FE;color:#4F46E5;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;transition:all 0.15s ease;">
-                ⚡ ${escapeHtml(label)}
-              </button>
-            `;
-          });
-
-          if (data.length > 1) {
-            const grand = data.reduce((s, b) => s + (b.total_amount || 0), 0);
-            chipsHtml += `
-              <button type="button" onclick="window._setPresetDates('','')" style="background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:900;cursor:pointer;white-space:nowrap;">
-                🌟 All ${data.length} Bookings (₹${grand.toLocaleString('en-IN')})
-              </button>
-            `;
-          }
-          presetsBar.innerHTML = chipsHtml;
-        }
-      }
-
-      window._filterAndRenderCombinedPreview();
-    } catch(err) {
-      if (wrap) {
-        wrap.innerHTML = `
-          <div style="text-align:center;padding:20px;color:#EF4444;">
-            <div style="font-size:24px;">⚠️</div>
-            <div style="font-weight:700;font-size:13px;margin-top:4px;">Failed to fetch bookings: ${escapeHtml(err.message)}</div>
-          </div>
-        `;
-      }
-    }
-  };
-
-  window._setPresetDates = function(fromD, toD) {
-    const fIn = document.getElementById('crbInputFrom');
-    const tIn = document.getElementById('crbInputTo');
-    if (fIn) fIn.value = fromD || '';
-    if (tIn) tIn.value = toD || '';
-    window._filterAndRenderCombinedPreview();
-  };
-
-  window._filterAndRenderCombinedPreview = function() {
-    const wrap = document.getElementById('crbLivePreviewWrap');
-    if (!wrap) return;
-
-    const fIn = document.getElementById('crbInputFrom');
-    const tIn = document.getElementById('crbInputTo');
-    const fromD = fIn ? fIn.value : '';
-    const toD = tIn ? tIn.value : '';
-
-    const allBks = window._rawFetchedBookings || [];
-    if (!allBks.length) {
-      wrap.innerHTML = `
-        <div style="text-align:center;padding:30px 10px;color:#94A3B8;">
-          <div style="font-size:28px;margin-bottom:6px;">📭</div>
-          <div style="font-weight:700;font-size:13px;">Koi active booking available nahi hai.</div>
-        </div>
-      `;
-      window._updateCombinedReceiptSummary(0, 0);
-      return;
-    }
-
-    const matching = filterBookingsByDates(allBks, fromD, toD);
-
-    if (!matching.length) {
-      wrap.innerHTML = `
-        <div style="background:#FFFBEB;border:1.5px solid #FDE68A;border-radius:12px;padding:20px;text-align:center;color:#92400E;">
-          <div style="font-size:28px;margin-bottom:6px;">⚠️</div>
-          <div style="font-weight:900;font-size:14px;">Selected dates (${fromD} to ${toD}) ke between koi booking nahi mili.</div>
-          <div style="font-size:12px;margin-top:4px;">Is guest ki total ${allBks.length} bookings dusri dates par hain.</div>
-          <button type="button" class="btn-sm" onclick="window._setPresetDates('','')" style="margin-top:10px;background:#0F172A;color:#fff;border:none;padding:6px 14px;border-radius:6px;font-weight:800;cursor:pointer;">
-            🌟 View All ${allBks.length} Bookings Ek Sath
-          </button>
-        </div>
-      `;
-      window._updateCombinedReceiptSummary(0, 0);
-      return;
-    }
-
-    const gName = matching[0]?.guest_name || allBks[0]?.guest_name || 'Guest';
-    const sumTotal = matching.reduce((s, b) => s + (b.total_amount || 0), 0);
-    const sumAdvance = matching.reduce((s, b) => s + (b.advance_amount || 0), 0);
-
-    let html = `
-      <div style="background:#F0FDF4;border:1.5px solid #86EFAC;border-radius:10px;padding:10px 14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-        <div>
-          <div style="font-weight:900;font-size:13.5px;color:#166534;display:flex;align-items:center;gap:6px;">
-            <span>✓ ${matching.length} Homestays Matched</span>
-            <span style="font-size:11px;background:#DCFCE7;color:#15803D;padding:2px 8px;border-radius:999px;font-weight:800;">${escapeHtml(gName)}</span>
-          </div>
-          <div style="font-size:11.5px;color:#15803D;margin-top:2px;">
-            ${fromD && toD ? `Stay range: <strong>${formatDate(fromD)} → ${formatDate(toD)}</strong>` : 'All Dates Combined'}
-          </div>
-        </div>
-        <div style="text-align:right;">
-          <div style="font-size:15px;font-weight:900;color:#166534;">₹${sumTotal.toLocaleString('en-IN')}</div>
-          <button type="button" onclick="window._toggleSelectAllCombinedPreview(true)" style="background:none;border:none;color:#047857;font-size:11px;font-weight:800;cursor:pointer;padding:0;text-decoration:underline;">
-            Select All
-          </button>
-        </div>
-      </div>
-
-      <div style="display:flex;flex-direction:column;gap:8px;">
-    `;
-
-    matching.forEach((b, idx) => {
-      const pName = b.rooms?.nickname || b.rooms?.property_name || b.room_id || 'Property';
-      const uNo = b.rooms?.unit_no ? ` (${b.rooms.unit_no})` : '';
-      const bTotal = Number(b.total_amount || 0);
-      const bAdv = Number(b.advance_amount || 0);
-
-      html += `
-        <label for="crb_bk_${b.booking_id}" style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:#FFFFFF;border:1.5px solid #E2E8F0;border-radius:10px;cursor:pointer;transition:border-color 0.15s ease;" onmouseenter="this.style.borderColor='#3B82F6'" onmouseleave="this.style.borderColor='#E2E8F0'">
-          <input type="checkbox" id="crb_bk_${b.booking_id}" class="crb-check-item" value="${b.booking_id}" data-amount="${bTotal}" checked 
-            style="width:18px;height:18px;cursor:pointer;accent-color:#0F172A;" 
-            onchange="window._onCombinedItemCheckChange()" />
-          <div style="min-width:0;flex:1;">
-            <div style="font-weight:800;font-size:13.5px;color:#0F172A;display:flex;align-items:center;gap:6px;">
-              <span>🏠 ${escapeHtml(pName)}${escapeHtml(uNo)}</span>
-              <span style="font-size:10.5px;color:#64748B;font-weight:600;">#${b.booking_id.slice(-6)}</span>
-            </div>
-            <div style="font-size:11.5px;color:#64748B;margin-top:2px;">
-              📅 ${formatDate(b.check_in)} → ${formatDate(b.check_out)} (${calcNights(b.check_in, b.check_out)}N)
-            </div>
-          </div>
-          <div style="text-align:right;">
-            <div style="font-weight:900;font-size:14px;color:#059669;">₹${bTotal.toLocaleString('en-IN')}</div>
-            <div style="font-size:10.5px;color:#64748B;">Paid: ₹${bAdv.toLocaleString('en-IN')}</div>
-          </div>
-        </label>
-      `;
-    });
-
-    html += `</div>`;
-    wrap.innerHTML = html;
-
-    window._updateCombinedReceiptSummary(matching.length, sumTotal);
-  };
-
-  window._onCombinedItemCheckChange = function() {
-    const checked = Array.from(document.querySelectorAll('.crb-check-item:checked'));
-    const tot = checked.reduce((s, cb) => s + Number(cb.dataset.amount || 0), 0);
-    window._updateCombinedReceiptSummary(checked.length, tot);
-  };
-
-  window._toggleSelectAllCombinedPreview = function(forceChecked = true) {
-    document.querySelectorAll('.crb-check-item').forEach(cb => cb.checked = forceChecked);
-    window._onCombinedItemCheckChange();
-  };
-
-  window._updateCombinedReceiptSummary = function(count, total) {
-    const summary = document.getElementById('crbSelectionSummary');
-    const btn = document.getElementById('crbBtnGenerate');
-    if (summary) {
-      summary.innerHTML = count > 0 
-        ? `<strong>${count} Homestays Selected</strong> · Total: <span style="color:#059669;font-weight:900;font-size:13.5px;">₹${total.toLocaleString('en-IN')}</span>`
-        : `<span style="color:#94A3B8;">0 Homestays Selected</span>`;
-    }
-    if (btn) {
-      btn.disabled = count === 0;
-      btn.style.opacity = count > 0 ? '1' : '0.6';
-      btn.innerHTML = count > 0 
-        ? `<span>📑 Generate Combined Receipt (${count} Flats · ₹${total.toLocaleString('en-IN')}) →</span>`
-        : `<span>📑 Generate Combined Receipt Ek Sath →</span>`;
-    }
-  };
-
-  window._executeGenerateCombinedReceipt = function() {
-    const checked = Array.from(document.querySelectorAll('.crb-check-item:checked')).map(cb => cb.value);
-    if (!checked.length) {
-      alert('Kripya kam se kam 1 booking select karein.');
-      return;
-    }
-    const modal = document.getElementById('uhhCombinedReceiptDateModal');
-    if (modal) modal.remove();
-
-    window.openMultiPropertyReceiptModal(checked);
-  };
-
-
-
   // Public API
   return {
     sanitizeFilename,
@@ -3412,9 +4009,6 @@ ${propertiesList}
     openMultiPropertyReceiptModal,
     openCombinedReceiptByDateModal,
     openCombinedReceiptForPhoneAndDates,
-    sanitizeFilename,
-    openBookingReceiptModal,
-    openMultiPropertyReceiptModal,
     fetchBookingReceiptData,
     fetchMultiBookingReceiptData,
     buildReceiptHTML,
@@ -3428,7 +4022,8 @@ ${propertiesList}
     printBookingReceipt,
     sendReceiptWhatsApp,
     sharePdfViaWhatsApp,
-    shareSlipAsImage
+    shareSlipAsImage,
+    downloadReceiptPNG
   };
 
 })();
@@ -3450,3 +4045,4 @@ window.getMultiReceiptFilename = window.BOOKING_RECEIPT_ENGINE.getMultiReceiptFi
 window.sendReceiptWhatsApp = window.BOOKING_RECEIPT_ENGINE.sendReceiptWhatsApp;
 window.sharePdfViaWhatsApp = window.BOOKING_RECEIPT_ENGINE.sharePdfViaWhatsApp;
 window.shareSlipAsImage = window.BOOKING_RECEIPT_ENGINE.shareSlipAsImage;
+window.downloadReceiptPNG = window.BOOKING_RECEIPT_ENGINE.downloadReceiptPNG;

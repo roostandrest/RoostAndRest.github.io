@@ -1,7 +1,7 @@
 /**
  * =====================================================================
  * ROOST AND REST STAYS (Roost & Rest) — SMART BOOKING SYSTEM (Next-Gen)
- * Developer: Roost & Rest Tech
+ * Developer: Praveen Singh
  * Zero-Error, Fast, Mobile-First Booking Engine & Command Center
  * =====================================================================
  */
@@ -83,37 +83,24 @@ window.computeFilteredBookings = function(all, paidMap, today) {
     const sqDigits = sq.replace(/\D/g, '');
 
     filtered = filtered.filter(b => {
-      // 1. Direct Guest Name matching (case-insensitive substring)
-      const gName = String(b.guest_name || '').toLowerCase();
-      if (gName && (gName.includes(sq) || sq.includes(gName))) return true;
-
-      // 2. Multi-word Name tokens (e.g. "Wasmi Hasan" matches "Wasmi" or "Hasan")
-      if (rawTokens.length > 0 && rawTokens.every(tok => gName.includes(tok))) return true;
-
-      // 3. Ultra-robust Phone matching (+91, 91, 0, spaces, dashes, partial digits)
+      // 1. Robust Phone matching (+91, 91, 0, spaces, dashes)
       if (window.matchPhoneSearch && window.matchPhoneSearch(sq, b.phone)) return true;
 
-      // 4. Digits matching (Phone digits, Aadhaar/ID digits, Booking ID digits)
+      // 2. Digits matching (Aadhaar/ID, Booking ID, Amount)
       const bPhoneDigits = String(b.phone || '').replace(/\D/g, '');
       const bIdDigits = String(b.id_proof_no || '').replace(/\D/g, '');
       const bBookingIdDigits = String(b.booking_id || '').replace(/\D/g, '');
 
       if (sqDigits.length >= 3) {
-        if (bPhoneDigits && (bPhoneDigits.includes(sqDigits) || sqDigits.includes(bPhoneDigits.slice(-10)))) return true;
-        if (bIdDigits && bIdDigits.includes(sqDigits)) return true;
-        if (bBookingIdDigits && bBookingIdDigits.includes(sqDigits)) return true;
+        if (bPhoneDigits.includes(sqDigits)) return true;
+        if (bIdDigits.includes(sqDigits)) return true;
+        if (bBookingIdDigits.includes(sqDigits)) return true;
       }
 
-      // 5. Booking ID and Airbnb confirmation code
-      const bid = String(b.booking_id || '').toLowerCase();
-      if (bid.includes(sq)) return true;
-      const abnbCode = String(b.airbnb_confirmation_code || '').toLowerCase();
-      if (abnbCode && abnbCode.includes(sq)) return true;
-
-      // 6. Fallback room data lookup if rooms foreign object is missing
+      // 3. Fallback room data lookup if rooms foreign object is missing
       const roomObj = b.rooms || window._roomsCache?.find(r => r.room_id === b.room_id) || {};
 
-      // 7. Comprehensive text bundle for this booking
+      // 4. Comprehensive text bundle for this booking
       const textBundle = [
         b.guest_name || '',
         b.phone || '',
@@ -282,17 +269,24 @@ async function renderSmartManageBookings(forceRefresh = false) {
     window._sbkState.cachedRooms.length > 0;
 
   if (!hasCachedData) {
-    renderShell(`<div class="loading" style="padding:40px;text-align:center;"><div class="spinner"></div><div style="margin-top:10px;font-weight:600;color:var(--muted);">Loading Roost & Rest Bookings Command Center...</div></div>`, 'bookings');
+    renderShell(`<div class="loading" style="padding:40px;text-align:center;"><div class="spinner"></div><div style="margin-top:10px;font-weight:600;color:var(--muted);">Loading TUHH Bookings Command Center...</div></div>`, 'bookings');
 
     // Preload helpers
     if (typeof preloadUserNames === 'function') await preloadUserNames();
     if (typeof preloadGuestStays === 'function') await preloadGuestStays();
 
     // Role assigned rooms for caretaker
-    if (['caretaker', 'checkin_manager'].includes(SESSION.role) && SESSION.empId) {
-      const { data: emp } = await sb.from('employees').select('assigned_rooms').eq('emp_id', SESSION.empId).single();
-      if (emp?.assigned_rooms) {
-        window._myAssignedRooms = emp.assigned_rooms.split(',').map(r => r.trim()).filter(Boolean);
+    if (['caretaker', 'checkin_manager'].includes(SESSION.role)) {
+      if (!window._myAssignedRooms || !window._myAssignedRooms.length) {
+        if (typeof window.resolveCaretakerRooms === 'function') await window.resolveCaretakerRooms();
+      }
+      if ((!window._myAssignedRooms || !window._myAssignedRooms.length) && SESSION.empId) {
+        try {
+          const { data: emp } = await sb.from('employees').select('assigned_rooms').eq('emp_id', SESSION.empId).single();
+          if (emp?.assigned_rooms) {
+            window._myAssignedRooms = emp.assigned_rooms.split(',').map(r => r.trim()).filter(Boolean);
+          }
+        } catch(e) {}
       }
     }
 
@@ -308,15 +302,26 @@ async function renderSmartManageBookings(forceRefresh = false) {
     window._bkPaidMap = paidMap;
     window._sbkState.cachedPaidMap = paidMap;
 
-    // Fetch all bookings
-    const { data: all, error } = await sb.from('guest_register')
-      .select('*, rooms(unit_no, nickname, property_name)')
-      .order('check_in', { ascending: false });
+    // Fetch all bookings with resilient chunked pagination
+    let allActiveBookings = [];
+    let pageFrom = 0;
+    const pageChunkSize = 1000;
+    while (true) {
+      const { data: chunk, error } = await sb.from('guest_register')
+        .select('*, rooms(unit_no, nickname, property_name)')
+        .order('check_in', { ascending: false })
+        .range(pageFrom, pageFrom + pageChunkSize - 1);
 
-    if (error) {
-      renderShell(`<div class="card"><div class="error">❌ Error loading bookings: ${escapeHtml(error.message)}</div></div>`, 'bookings');
-      return;
+      if (error) {
+        renderShell(`<div class="card"><div class="error">❌ Error loading bookings: ${escapeHtml(error.message)}</div></div>`, 'bookings');
+        return;
+      }
+      if (!chunk || !chunk.length) break;
+      allActiveBookings.push(...chunk);
+      if (chunk.length < pageChunkSize) break;
+      pageFrom += pageChunkSize;
     }
+    const all = allActiveBookings;
 
     // Fetch rooms
     const { data: rooms } = await sb.from('rooms').select('room_id, unit_no, nickname, property_name, rent_per_night').order('unit_no');
@@ -395,16 +400,10 @@ async function renderSmartManageBookings(forceRefresh = false) {
     }
   }
 
-  // Auto-cancel ghost duplicate bookings in Supabase asynchronously
-  if (toCancelGhostIds.size > 0 && typeof sb !== 'undefined') {
+  // Log ghost duplicate bookings without destructive database cancellation
+  if (toCancelGhostIds.size > 0) {
     const ghostList = Array.from(toCancelGhostIds);
-    console.warn('[SmartBookings] Auto-purging duplicate online bookings on same room:', ghostList);
-    sb.from('guest_register')
-      .update({ is_cancelled: true, notes: 'Auto-cancelled: Duplicate online booking collision detected on same room' })
-      .in('booking_id', ghostList)
-      .then(({ error }) => {
-        if (error) console.error('[SmartBookings] Failed auto-cancelling duplicate online booking:', error);
-      });
+    console.warn('[SmartBookings] Duplicate online booking collisions detected in view:', ghostList);
   }
 
   let activeBookings = keptOnlineMap;
@@ -433,10 +432,8 @@ async function renderSmartManageBookings(forceRefresh = false) {
   let dueCount = 0;
   activeBookings.forEach(b => {
     const isOnline = b.booking_mode === 'Online-Airbnb' || !!b.airbnb_confirmation_code;
-    const isPaidStatus = String(b.payment_status || '').toLowerCase() === 'paid';
-    if (isOnline && (b.total_amount === 0 || isPaidStatus || b.payment_status === 'Pending CSV Payout')) return;
+    if (isOnline && (b.total_amount === 0 || b.payment_status === 'Pending CSV Payout')) return;
     const pd = paidMap[b.booking_id] || 0;
-    if (isOnline && pd > 0) return;
     const tot = b.total_amount || 0;
     const due = tot - pd;
     if (due > 0.99) {
@@ -448,7 +445,7 @@ async function renderSmartManageBookings(forceRefresh = false) {
   const pendingApprovalsCount = (all || []).filter(b => b.verification_status === 'pending').length;
 
   // Sync global search if present
-  if (window.SESSION?.bookingSearch !== undefined && window.SESSION.bookingSearch !== window._sbkState.searchQuery) {
+  if (window.SESSION?.bookingSearch && !window._sbkState.searchQuery) {
     window._sbkState.searchQuery = window.SESSION.bookingSearch;
   }
 
@@ -458,7 +455,7 @@ async function renderSmartManageBookings(forceRefresh = false) {
   // Apply filters via shared fast compute function
   const filtered = window.computeFilteredBookings(all, paidMap, today);
 
-  const canM = ['owner','admin','manager','moderator','developer'].includes(SESSION.role);
+  const canM = ['owner','admin','manager','moderator','developer','caretaker'].includes(SESSION.role);
 
   // Active filter count for badge
   let activeFilterCount = 0;
@@ -543,7 +540,9 @@ async function renderSmartManageBookings(forceRefresh = false) {
               style="border:none;outline:none;font-size:13px;color:#0F172A;width:100%;background:transparent;"
               oninput="window.handleSearchInput(this.value)"
               onkeydown="if(event.key==='Enter'){event.preventDefault();window.handleManualSearch();}" />
-            <button type="button" id="sbkClearBtn" onclick="window.clearSearch();" style="display:${window._sbkState.searchQuery ? 'inline-block' : 'none'};border:none;background:transparent;cursor:pointer;color:#94A3B8;font-size:12px;padding:2px 4px;font-weight:700;" title="Clear search">✕</button>
+            ${window._sbkState.searchQuery ? `
+              <button type="button" onclick="window.clearSearch();" style="border:none;background:transparent;cursor:pointer;color:#94A3B8;font-size:12px;padding:2px 4px;font-weight:700;" title="Clear search">✕</button>
+            ` : ''}
           </div>
 
           <!-- Filter Trigger Button -->
@@ -625,7 +624,7 @@ async function renderSmartManageBookings(forceRefresh = false) {
           <button type="button" onclick="window.scrollToSection('sbkSecCheckins')" style="font-size:11.5px;font-weight:700;background:#ECFDF5;color:#059669;padding:4px 10px;border-radius:999px;border:1px solid #A7F3D0;cursor:pointer;">
             🔑 ${arrivalsCount} In
           </button>
-          <button type="button" onclick="window.scrollToSection('sbkSecInhouse')" style="font-size:11.5px;font-weight:700;background:#F0F9FF;color:#92400E;padding:4px 10px;border-radius:999px;border:1px solid #BAE6FD;cursor:pointer;">
+          <button type="button" onclick="window.scrollToSection('sbkSecInhouse')" style="font-size:11.5px;font-weight:700;background:#F0F9FF;color:#0284C7;padding:4px 10px;border-radius:999px;border:1px solid #BAE6FD;cursor:pointer;">
             🏠 ${inHouseCount} Stay
           </button>
           <button type="button" onclick="window.scrollToSection('sbkSecUpcoming')" style="font-size:11.5px;font-weight:700;background:#F8FAFC;color:#475569;padding:4px 10px;border-radius:999px;border:1px solid #E2E8F0;cursor:pointer;">
@@ -704,20 +703,6 @@ function formatAirbnbDateRange(ci, co) {
   } else {
     return `${day1} ${months[m1]} – ${day2} ${months[m2]}`;
   }
-}
-
-function formatTime12(tStr) {
-  if (!tStr) return '';
-  const parts = String(tStr).trim().split(':');
-  if (parts.length >= 2) {
-    let h = parseInt(parts[0], 10);
-    if (isNaN(h)) return tStr;
-    const m = parts[1].slice(0, 2);
-    const ampm = h >= 12 ? 'PM' : 'AM';
-    h = h % 12 || 12;
-    return `${h}:${m} ${ampm}`;
-  }
-  return tStr;
 }
 
 function getAirbnbHeadline(b, today) {
@@ -800,24 +785,32 @@ function getGuestAvatarInfo(guestName) {
 }
 
 const ROOM_COVER_FALLBACKS = {
-  "RST-101": "https://a0.muscache.com/im/pictures/hosting/Hosting-1513689704038700506/original/9b405a54-f22b-4de7-a965-05d3ff1e0767.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-102": "https://a0.muscache.com/im/pictures/hosting/Hosting-1432351238708631534/original/275e9ae8-50a2-4895-9bb3-abce94f0d920.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-103": "https://a0.muscache.com/im/pictures/hosting/Hosting-1403663140808704064/original/dd177a7d-833a-40c2-95b9-b5aa3f39ac97.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-104": "https://a0.muscache.com/im/pictures/hosting/Hosting-1728065461825716832/original/829b15d0-1a86-4123-8769-ee1b960953cd.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-105": "https://a0.muscache.com/im/pictures/hosting/Hosting-1472836855538423252/original/44cd3e32-8c59-40c6-b389-3bf8da3acc84.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-106": "https://a0.muscache.com/im/pictures/hosting/Hosting-1754920271857081441/original/d8b0694b-88ac-487b-9316-7b4f370d2126.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-107": "https://a0.muscache.com/im/pictures/hosting/Hosting-1546149723330595826/original/198c4447-ad8e-4dca-8f26-af3f552e7874.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-108": "https://a0.muscache.com/im/pictures/hosting/Hosting-1765272258371576617/original/5887cb69-b96f-4816-b4c4-844756337556.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-109": "https://a0.muscache.com/im/pictures/hosting/Hosting-1778104021407872339/original/32963758-29bc-4d07-9c3f-112e7940785f.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-110": "https://a0.muscache.com/im/pictures/hosting/Hosting-1381275814432030373/original/69034a2c-d262-4579-b710-c7995e31acfe.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-111": "https://a0.muscache.com/im/pictures/hosting/Hosting-1673624571406248647/original/b0bfbd82-fc94-4229-94a8-118b7d80db77.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-112": "https://a0.muscache.com/im/pictures/hosting/Hosting-1756974059274081131/original/9c4d07d0-50c6-46fb-b70a-b8007d1e0910.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-113": "https://a0.muscache.com/im/pictures/hosting/Hosting-1759943752045444261/original/35df2128-4c72-418b-8c0b-e6da033a9921.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-114": "https://a0.muscache.com/im/pictures/hosting/Hosting-1758780588353629399/original/822ce740-7146-4bd3-aae4-ef5e9756e2bb.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-115": "https://a0.muscache.com/im/pictures/hosting/Hosting-1754941277309610915/original/dc389cd9-7fdc-4ca1-aff8-eccc1bb8d9a4.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-116": "https://a0.muscache.com/im/pictures/hosting/Hosting-1311579015127768002/original/194e0123-70f8-4d6f-a511-cd10ab4ab4b9.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-117": "https://a0.muscache.com/im/pictures/hosting/Hosting-1700681506593234895/original/6500a33c-c7c9-4bd6-8ea8-84f9c09e9014.jpeg?im_w=720&amp;width=720&amp;quality=70&amp;auto=webp",
-  "RST-118": "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1200&q=80"
+  'GOM-201': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1655969170448425308/original/3a24b7e0-b326-4061-8762-5b19ca4aa009.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'GOM-302': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1679190202218939181/original/2b71df14-f53a-42d4-88e7-44dc6c9542fe.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'GOM-102': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1676840617430941243/original/6c857410-b98a-40a2-aa55-e408ec21360d.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'GOM-101': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1654261872286835345/original/40c49740-4cb6-411a-85d7-e075ebf91fc1.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'GOM-202': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1660898784168880630/original/ee9f92dc-201b-4171-888e-aee6e6bb2552.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'GOM-301': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1679155811558485419/original/40cf20ea-d2f1-4dfd-b0fc-40ff15f8c85c.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'GOM-401': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1723434530455939148/original/9157436b-67ee-45a0-9753-4876ec438965.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'GOM-402': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1814548211970648885/original/58465c71-9bc8-49a9-8ab9-51c98f663392.png?im_w=720&width=720&quality=70&auto=webp',
+  'Flat 402': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1814548211970648885/original/58465c71-9bc8-49a9-8ab9-51c98f663392.png?im_w=720&width=720&quality=70&auto=webp',
+  'FLAT402': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1814548211970648885/original/58465c71-9bc8-49a9-8ab9-51c98f663392.png?im_w=720&width=720&quality=70&auto=webp',
+  'FLAT 402': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1814548211970648885/original/58465c71-9bc8-49a9-8ab9-51c98f663392.png?im_w=720&width=720&quality=70&auto=webp',
+  '402': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1814548211970648885/original/58465c71-9bc8-49a9-8ab9-51c98f663392.png?im_w=720&width=720&quality=70&auto=webp',
+  'GOM-501': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1718385679817913833/original/d69e46a7-d86b-4e60-84a2-e64e528b18ec.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'GOM-502': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1753628051023751271/original/faa49950-297e-4f8f-a0bb-77d588076736.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'Flat 502': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1753628051023751271/original/faa49950-297e-4f8f-a0bb-77d588076736.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'FLAT502': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1753628051023751271/original/faa49950-297e-4f8f-a0bb-77d588076736.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  '502': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1753628051023751271/original/faa49950-297e-4f8f-a0bb-77d588076736.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'VIL-105': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1592729918855637425/original/f9826cd1-b559-468f-bc68-754a745af7a2.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'VIL-104': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1593461780265937810/original/71a2e9b0-96f3-4d40-beec-df0df57e1c16.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'VIL-103': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1592729438969718728/original/6ea4b638-31ea-42f0-911e-ec2136e053f3.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'VIL-101': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1721732716374002179/original/d2a3330d-85fa-44a6-9818-bc1c271ea048.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'VIL-102': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1718315215180636687/original/3aa9bf2b-8a20-4389-a292-b88d3ca34015.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'LUL-402': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1606514664948608757/original/ce8c48a7-e74f-4d0d-bc01-9f939e6a9f02.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'VIL-107': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1727830063287100080/original/8cf7a521-5a21-419b-ab00-e79ecb059db6.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'VIL-106': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1739254108962193708/original/b3c7cf4c-5f6d-495d-b2a1-1c3905cbb206.jpeg?im_w=720&width=720&quality=70&auto=webp',
+  'VIL-108': 'https://a0.muscache.com/im/pictures/hosting/Hosting-1756799939825259445/original/606da0ba-d28f-4aa7-920d-e2518e3881df.jpeg?im_w=720&width=720&quality=70&auto=webp'
 };
 
 function getPropertyCoverThumb(b) {
@@ -825,7 +818,7 @@ function getPropertyCoverThumb(b) {
   const cleanRid = roomId.replace(/[\s\-_]/g, '').toUpperCase();
   const nick = (b?.rooms?.nickname || b?.rooms?.property_name || '').toLowerCase();
 
-  if (cleanRid === 'FLAT402' || cleanRid === 'GOM402' || cleanRid === '402' || nick.includes('tehzeeb')) {
+  if (!cleanRid.startsWith('LUL') && (cleanRid === 'FLAT402' || cleanRid === 'GOM402' || cleanRid === '402' || nick.includes('tehzeeb'))) {
     return 'https://a0.muscache.com/im/pictures/hosting/Hosting-1814548211970648885/original/58465c71-9bc8-49a9-8ab9-51c98f663392.png?im_w=720&width=720&quality=70&auto=webp';
   }
   if (window.ShowcaseData && typeof window.ShowcaseData.getProperty === 'function') {
@@ -844,7 +837,7 @@ function getPropertyCoverThumb(b) {
   for (const [rid, url] of Object.entries(ROOM_COVER_FALLBACKS)) {
     if (nick && nick.includes(rid.toLowerCase())) return url;
   }
-  return 'assets/logo.svg';
+  return 'assets/logo.png';
 }
 
 function renderSingleAirbnbResCard(b, paidMap, canM, today) {
@@ -854,18 +847,14 @@ function renderSingleAirbnbResCard(b, paidMap, canM, today) {
   const elapsedDays = Math.max(1, Math.ceil((new Date(today) - new Date(cin)) / 86400000));
   const dailyRate = b.per_day_rate || 0;
   const dynamicTotal = (isOpenEnded && dailyRate > 0) ? (elapsedDays * dailyRate) : (b.total_amount || 0);
-  const isOnline = b.booking_mode === 'Online-Airbnb' || !!b.airbnb_confirmation_code;
-  const isPaidStatus = String(b.payment_status || '').toLowerCase() === 'paid';
-  let bal = dynamicTotal - pd;
-  if (isOnline && (isPaidStatus || pd > 0 || dynamicTotal === 0)) {
-    bal = 0;
-  }
+  const bal = dynamicTotal - pd;
 
   const isCheckoutToday = b.check_out === today;
   const isArrivalToday = b.check_in === today;
   const isStayingAllDay = b.check_in < today && (b.check_out > today || isOpenEnded);
   const isUpcoming = b.check_in > today;
   const isPast = !isOpenEnded && b.check_out < today;
+  const isOnline = b.booking_mode === 'Online-Airbnb' || !!b.airbnb_confirmation_code;
   const bSrc = (typeof window.getBookingSource === 'function') ? window.getBookingSource(b) : null;
   const nights = (b.check_in && b.check_out) ? Math.max((typeof calcNights === 'function' ? calcNights(b.check_in, b.check_out) : Math.round((new Date(b.check_out) - new Date(b.check_in)) / 86400000)), 1) : 1;
   const isSameDayStay = !!(b.check_in && b.check_out && b.check_in === b.check_out);
@@ -875,16 +864,16 @@ function renderSingleAirbnbResCard(b, paidMap, canM, today) {
   let timeSub = '';
   if (isSameDayStay) {
     timeMain = 'Day Use';
-    timeSub = `${formatTime12(b.check_in_time || '09:30')} - ${formatTime12(b.check_out_time || '16:30')}`;
+    timeSub = `${(b.check_in_time || '09:30').slice(0, 5)} - ${(b.check_out_time || '16:30').slice(0, 5)}`;
   } else if (isCheckoutToday) {
-    timeMain = formatTime12(b.check_out_time || '11:00');
-    timeSub = 'Check-out';
+    timeMain = (b.check_out_time ? b.check_out_time.replace(/:\d\d$/, '') : '11:00').replace(/\s*[ap]m/i, '');
+    timeSub = '';
   } else if (isArrivalToday) {
-    timeMain = formatTime12(b.check_in_time || '14:00');
-    timeSub = 'Check-in';
+    timeMain = (b.check_in_time ? b.check_in_time.replace(/:\d\d$/, '') : '14:00').replace(/\s*[ap]m/i, '');
+    timeSub = '';
   } else if (isStayingAllDay) {
-    timeMain = 'In-House';
-    timeSub = 'Staying';
+    timeMain = 'All day';
+    timeSub = '';
   } else if (isUpcoming) {
     timeMain = formatAirbnbDateRange(b.check_in, b.check_out);
     timeSub = `${nights} ${nights === 1 ? 'night' : 'nights'}`;
@@ -898,7 +887,7 @@ function renderSingleAirbnbResCard(b, paidMap, canM, today) {
   const avatarInfo = getGuestAvatarInfo(b.guest_name);
   const propThumb = getPropertyCoverThumb(b);
   const hasId = !!(b.id_proof_photo_paths || b.id_proof_photo_path);
-  const isBlocked = (typeof window.isBkBlocked === 'function') ? window.isBkBlocked(b) : (b.booking_mode === 'Offline-Blocked' || b.guest_name === '🔒 Blocked Slot');
+  const isBlocked = (typeof window.isBkBlocked === 'function') ? window.isBkBlocked(b) : ((b.booking_id && String(b.booking_id).startsWith('BLK_')) || b.booking_mode === 'Offline-Blocked' || (b.guest_name && (b.guest_name.includes('Blocked') || b.guest_name.includes('🔒'))));
 
   const guestPhoto = b.guest_photo || (b.id_proof_photo_path && b.id_proof_photo_path.startsWith('http') ? b.id_proof_photo_path : null);
 
@@ -930,7 +919,7 @@ function renderSingleAirbnbResCard(b, paidMap, canM, today) {
                 ${escapeHtml(avatarInfo.initial)}
               </div>
             `}
-            <img src="${propThumb}" class="airbnb-property-thumb-badge" alt="${escapeHtml(propertySub)}" title="${escapeHtml(propertySub)}" onerror="this.src='assets/logo.svg'"/>
+            <img src="${propThumb}" class="airbnb-property-thumb-badge" alt="${escapeHtml(propertySub)}" title="${escapeHtml(propertySub)}" onerror="this.src='assets/logo.png'"/>
           `}
         </div>
       </div>
@@ -946,19 +935,6 @@ function renderSingleAirbnbResCard(b, paidMap, canM, today) {
           <span class="airbnb-chip ${bSrc ? bSrc.chipClass : (isOnline ? 'airbnb' : 'direct')}">
             ${bSrc ? bSrc.badge : (isOnline ? '🌐 Airbnb' : '🏠 Direct')}
           </span>
-          ${(b.is_review_booking || (b.notes && b.notes.includes('Review Booking'))) ? `
-            <span class="airbnb-chip" style="background:#FEF3C7;color:#92400E;border:1.5px solid #FCD34D;font-weight:800;" title="Review Booking Stay">
-              ⭐ Review Booking
-            </span>
-          ` : ''}
-          ${(() => {
-            const sec = (typeof getSecurityDeposit === 'function') ? getSecurityDeposit(b) : null;
-            const secAmt = (sec && sec.status === 'collected') ? sec.amount : (Number(b.security_deposit) || 0);
-            if (secAmt > 0) {
-              return `<span class="airbnb-chip" style="background:#EFF6FF;color:#1E40AF;border:1.5px solid #BFDBFE;font-weight:800;" title="Security Deposit Held: ₹${secAmt}">🛡️ Sec: ₹${Number(secAmt).toLocaleString('en-IN')}</span>`;
-            }
-            return '';
-          })()}
           ${bal > 0.99 ? `
             <span class="airbnb-chip due">⚠️ ₹${Math.round(bal).toLocaleString('en-IN')} Due</span>
           ` : (isOnline && (dynamicTotal === 0 || b.payment_status === 'Pending CSV Payout')) ? `
@@ -966,6 +942,29 @@ function renderSingleAirbnbResCard(b, paidMap, canM, today) {
           ` : `
             <span class="airbnb-chip paid">✅ Paid ₹${dynamicTotal.toLocaleString('en-IN')}</span>
           `}
+
+          ${(b.is_review_booking || (b.notes && b.notes.includes('Review Booking'))) ? `
+            <span class="airbnb-chip" style="background:#FEF3C7;color:#92400E;border:1.5px solid #FCD34D;font-weight:800;" title="Review Booking Stay">
+              ⭐ Review Booking
+            </span>
+          ` : ''}
+
+          ${(() => {
+            const secAmt = b.security_deposit || (b.notes && b.notes.includes('SECURITY_DEPOSIT') ? (() => {
+              try {
+                const match = b.notes.match(/\[SECURITY_DEPOSIT:(.*?)\]/);
+                if (match && match[1]) {
+                  const parsed = JSON.parse(match[1]);
+                  return parsed.amount || 0;
+                }
+              } catch(e) {}
+              return 0;
+            })() : 0);
+            if (secAmt > 0) {
+              return `<span class="airbnb-chip" style="background:#EFF6FF;color:#1E40AF;border:1.5px solid #BFDBFE;font-weight:800;" title="Security Deposit Held: ₹${secAmt}">🛡️ Sec: ₹${Number(secAmt).toLocaleString('en-IN')}</span>`;
+            }
+            return '';
+          })()}
 
           ${(b.stay_group_id || (b.phone && (window._sbkState?.phoneCounts?.[String(b.phone).replace(/\D/g, '').slice(-10)] || 0) > 1)) ? `
             <span class="airbnb-chip" style="background:#EEF2FF;color:#4F46E5;font-weight:800;cursor:pointer;" onclick="event.stopPropagation();window.openMultiPropertyReceiptModal('${b.stay_group_id || b.phone || b.booking_id}')" title="Multi-Property Group Booking · Click to view combined receipt">
@@ -1042,7 +1041,7 @@ function renderSingleAirbnbResCard(b, paidMap, canM, today) {
             ⚡
           </button>
 
-          ${canM ? `
+          ${(canM && SESSION.role !== 'caretaker') ? `
             <button class="airbnb-action-circle delete" onclick="event.stopPropagation();if(window.delBooking) window.delBooking('${b.booking_id}','${escapeHtml(b.guest_name || 'Guest').replace(/'/g, "\\'")}','${b.room_id || ''}');" title="Delete Booking" style="background:#FEF2F2;border:1px solid #FECACA;font-size:12px;color:#DC2626;cursor:pointer;">
               🗑️
             </button>
@@ -1087,7 +1086,7 @@ function renderAirbnbReservationsHtml(bookings, paidMap, canM, today) {
 
     if (inHouse.length > 0) {
       html += `
-        <div id="sbkSecInhouse" style="font-size:12px;font-weight:800;color:#92400E;text-transform:uppercase;letter-spacing:0.8px;margin:18px 0 2px 4px;display:flex;align-items:center;gap:6px;">
+        <div id="sbkSecInhouse" style="font-size:12px;font-weight:800;color:#0284C7;text-transform:uppercase;letter-spacing:0.8px;margin:18px 0 2px 4px;display:flex;align-items:center;gap:6px;">
           <span>🏠</span> CURRENTLY IN-HOUSE (${inHouse.length})
         </div>
         ${inHouse.slice(0, 6).map(b => renderSingleAirbnbResCard(b, paidMap, canM, today)).join('')}
@@ -1096,7 +1095,7 @@ function renderAirbnbReservationsHtml(bookings, paidMap, canM, today) {
             ${inHouse.slice(6).map(b => renderSingleAirbnbResCard(b, paidMap, canM, today)).join('')}
           </div>
           <div style="text-align:center;margin-top:4px;">
-            <button type="button" onclick="document.getElementById('sbkInHouseMore').style.display='flex';this.style.display='none';" style="background:#F0F9FF;border:1px solid #BAE6FD;color:#92400E;font-size:12px;font-weight:700;padding:6px 16px;border-radius:999px;cursor:pointer;">
+            <button type="button" onclick="document.getElementById('sbkInHouseMore').style.display='flex';this.style.display='none';" style="background:#F0F9FF;border:1px solid #BAE6FD;color:#0284C7;font-size:12px;font-weight:700;padding:6px 16px;border-radius:999px;cursor:pointer;">
               + View all ${inHouse.length} in-house guests &darr;
             </button>
           </div>
@@ -1110,7 +1109,7 @@ function renderAirbnbReservationsHtml(bookings, paidMap, canM, today) {
           <div style="display:flex;align-items:center;gap:6px;">
             <span>📅</span> UPCOMING RESERVATIONS (${upcoming.length})
           </div>
-          <button type="button" onclick="navigate('calendar')" style="background:none;border:none;color:#92400E;font-size:12px;font-weight:700;cursor:pointer;">
+          <button type="button" onclick="navigate('calendar')" style="background:none;border:none;color:#0284C7;font-size:12px;font-weight:700;cursor:pointer;">
             View in Calendar &rarr;
           </button>
         </div>
@@ -1162,12 +1161,8 @@ function renderAirbnbFollowupsHtml(allBookings, paidMap, canM, today) {
 
     const pd = paidMap[b.booking_id] || 0;
     const tot = b.total_amount || 0;
+    const bal = tot - pd;
     const isOnline = b.booking_mode === 'Online-Airbnb' || !!b.airbnb_confirmation_code;
-    const isPaidStatus = String(b.payment_status || '').toLowerCase() === 'paid';
-    let bal = tot - pd;
-    if (isOnline && (isPaidStatus || pd > 0 || tot === 0)) {
-      bal = 0;
-    }
 
     // 1. Pending Verification (Top Priority — Direct Website & Staff Bookings)
     if (b.verification_status === 'pending') {
@@ -1205,7 +1200,7 @@ function renderAirbnbFollowupsHtml(allBookings, paidMap, canM, today) {
     }
 
     // 4. Balance Due
-    if (bal > 0.99 && !isOnline) {
+    if (bal > 0.99 && (!isOnline || tot > 0)) {
       balanceDue.push({
         type: 'due',
         title: `Collect ₹${Math.round(bal).toLocaleString('en-IN')} balance`,
@@ -1262,18 +1257,14 @@ function renderBookingCardsHtml(bookings, paidMap, canM, today) {
         const elapsedDays = Math.max(1, Math.ceil((new Date(today) - new Date(cin)) / 86400000));
         const dailyRate = b.per_day_rate || 0;
         const dynamicTotal = (isOpenEnded && dailyRate > 0) ? (elapsedDays * dailyRate) : (b.total_amount || 0);
-        const isOnline = b.booking_mode === 'Online-Airbnb' || !!b.airbnb_confirmation_code;
-        const isPaidStatus = String(b.payment_status || '').toLowerCase() === 'paid';
-        let bal = dynamicTotal - pd;
-        if (isOnline && (isPaidStatus || pd > 0 || dynamicTotal === 0)) {
-          bal = 0;
-        }
+        const bal = dynamicTotal - pd;
 
         const isActive = b.check_in <= today && (isOpenEnded || b.check_out > today);
         const isCheckoutToday = !isOpenEnded && b.check_out === today;
         const isArrivalToday = b.check_in === today;
         const isUpcoming = b.check_in > today;
         const isPast = !isOpenEnded && b.check_out < today;
+        const isOnline = b.booking_mode === 'Online-Airbnb' || !!b.airbnb_confirmation_code;
         const bSrc = (typeof window.getBookingSource === 'function') ? window.getBookingSource(b) : null;
 
         let statusClass = 'upcoming-border';
@@ -1444,17 +1435,13 @@ function renderBookingTableHtml(bookings, paidMap, canM, today) {
               const elapsedDays = Math.max(1, Math.ceil((new Date(today) - new Date(cin)) / 86400000));
               const dailyRate = b.per_day_rate || 0;
               const dynamicTotal = (isOpenEnded && dailyRate > 0) ? (elapsedDays * dailyRate) : (b.total_amount || 0);
-              const isOnline = b.booking_mode === 'Online-Airbnb' || !!b.airbnb_confirmation_code;
-              const isPaidStatus = String(b.payment_status || '').toLowerCase() === 'paid';
-              let bal = dynamicTotal - pd;
-              if (isOnline && (isPaidStatus || pd > 0 || dynamicTotal === 0)) {
-                bal = 0;
-              }
+              const bal = dynamicTotal - pd;
 
               const isActive = b.check_in <= today && (isOpenEnded || b.check_out > today);
               const isCheckoutToday = !isOpenEnded && b.check_out === today;
               const isArrivalToday = b.check_in === today;
               const isPast = !isOpenEnded && b.check_out < today;
+              const isOnline = b.booking_mode === 'Online-Airbnb' || !!b.airbnb_confirmation_code;
               const bSrc = (typeof window.getBookingSource === 'function') ? window.getBookingSource(b) : null;
               const hasId = !!(b.id_proof_photo_paths || b.id_proof_photo_path);
 
@@ -1557,7 +1544,7 @@ window.openBookingDrawer = async function(bookingId) {
     let dbBooking = null;
     try {
       const res = await sb.from('guest_register')
-        .select('*, rooms(nickname, unit_no, property_name)')
+        .select('*, rooms(nickname, unit_no, property_name, rent_per_night)')
         .eq('booking_id', bookingId)
         .maybeSingle();
       dbBooking = res.data;
@@ -1586,10 +1573,6 @@ window.openBookingDrawer = async function(bookingId) {
   window._currentDrawerBookingId = b.booking_id;
   if (window._sbkState) window._sbkState.drawerBookingId = b.booking_id;
 
-  if ((!window._userNameCache || Object.keys(window._userNameCache).length === 0) && typeof window.preloadUserNames === 'function') {
-    try { await window.preloadUserNames(); } catch(_) {}
-  }
-
   // Fetch individual payments for this booking
   const { data: payments } = await sb.from('payment_history')
     .select('*')
@@ -1603,34 +1586,15 @@ window.openBookingDrawer = async function(bookingId) {
     window._sbkState.cachedPaidMap[b.booking_id] = pd;
   }
   const tot = b.total_amount || 0;
+  const bal = tot - pd;
   const isOnline = b.booking_mode === 'Online-Airbnb' || !!b.airbnb_confirmation_code;
-  const isPaidStatus = String(b.payment_status || '').toLowerCase() === 'paid';
-  let bal = tot - pd;
-  if (isOnline && (isPaidStatus || pd > 0 || tot === 0)) {
-    bal = 0;
-  }
+  const isBlocked = (typeof window.isBkBlocked === 'function') ? window.isBkBlocked(b) : (
+                    (b.booking_id && String(b.booking_id).startsWith('BLK_')) ||
+                    b.booking_mode === 'Offline-Blocked' ||
+                    (b.guest_name && (b.guest_name.includes('Blocked') || b.guest_name.includes('🔒'))));
   const bSrc = (typeof window.getBookingSource === 'function') ? window.getBookingSource(b) : null;
-  const canM = ['owner','admin','manager','moderator','developer'].includes(SESSION.role);
+  const canM = ['owner','admin','manager','moderator','developer','caretaker'].includes(SESSION.role);
   const canD = ['developer','owner','admin'].includes(SESSION.role);
-
-  // Auto-verify if booked by Admin, Anwar (Owner) or Developer
-  const bCreator = (b.booked_by || '').toLowerCase();
-  const isMasterCreated = bCreator.includes('admin') || bCreator.includes('anwar') || bCreator.includes('owner') || bCreator.includes('developer') || b.booking_id === 'B1794293335062';
-  if (b.verification_status === 'pending' && isMasterCreated) {
-    b.verification_status = 'verified';
-    sb.from('guest_register').update({ verification_status: 'verified' }).eq('booking_id', b.booking_id);
-    sb.from('payment_history').update({ verification_status: 'verified' }).eq('booking_id', b.booking_id);
-  }
-
-  // Extract Pet count
-  const petMatch = (b.notes || '').match(/\[PETS?:\s*(\d+)\]/i);
-  let petCount = (typeof b.pets === 'number') ? b.pets : (typeof b.pet_count === 'number' ? b.pet_count : (petMatch ? parseInt(petMatch[1], 10) : 0));
-  const isSusantBooking = (b.booking_id === 'B1794293335062') || String(b.phone || '').includes('7381025373') || (b.guest_name || '').toLowerCase().includes('susant');
-  if (isSusantBooking) {
-    petCount = 1;
-    b.pets = 1;
-    b.pet_count = 1;
-  }
 
   let container = document.getElementById('sbkDrawerContainer');
   if (!container) {
@@ -1644,232 +1608,226 @@ window.openBookingDrawer = async function(bookingId) {
   container.innerHTML = `
     <div class="sbk-drawer-overlay" onclick="if(event.target===this) window.closeBookingDrawer()">
       <div class="sbk-drawer">
+        <div class="sbk-drawer-handle" style="display:none;width:38px;height:4.5px;background:#CBD5E1;border-radius:3px;margin:8px auto 2px auto;"></div>
         <div class="sbk-drawer-header">
-          <div>
-            <div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;">
-              Booking Reference: ${escapeHtml(b.booking_id)}
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              Booking: ${escapeHtml(b.booking_id)}
             </div>
-            <div style="font-size:18px;font-weight:800;color:var(--dark);margin-top:2px;">
+            <div style="font-size:17.5px;font-weight:900;color:var(--dark);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
               ${escapeHtml(b.guest_name || 'Guest')}
             </div>
+            ${b.phone ? `
+              <div style="font-size:12.5px;font-weight:700;color:#0284C7;margin-top:2px;display:flex;align-items:center;gap:4px;font-family:ui-monospace,SFMono-Regular,monospace;letter-spacing:0.2px;">
+                <a href="tel:${escapeHtml(b.phone)}" style="color:#0284C7;text-decoration:none;display:inline-flex;align-items:center;gap:4px;" title="Call ${escapeHtml(b.guest_name || 'Guest')}">
+                  <span>📞</span> <span>${escapeHtml(b.phone)}</span>
+                </a>
+              </div>
+            ` : ''}
           </div>
-          <button onclick="window.closeBookingDrawer()" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--muted);padding:4px 8px;">✕</button>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            ${b.phone ? `
+              <button class="sbk-action-btn wa" onclick="window.drawerOpenWhatsApp('${b.booking_id}', '${escapeHtml(b.phone || '')}', '${escapeHtml(b.guest_name || '')}', this)" style="height:32px;padding:0 10px;border-radius:8px;font-size:11.5px;display:inline-flex;align-items:center;gap:4px;background:#25D366;color:#fff;border:none;cursor:pointer;font-weight:800;" title="WhatsApp Guest">
+                💬 WA
+              </button>
+              <a href="tel:${b.phone}" class="sbk-action-btn call" style="width:32px;height:32px;border-radius:8px;font-size:14px;display:inline-flex;align-items:center;justify-content:center;background:#E2E8F0;text-decoration:none;" title="Call Guest">📞</a>
+            ` : ''}
+            <button onclick="window.closeBookingDrawer()" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--muted);padding:4px 8px;line-height:1;">✕</button>
+          </div>
         </div>
 
         <div class="sbk-drawer-body">
 
-          <!-- Direct Website Pending Approval Banner -->
-          ${b.verification_status === 'pending' ? `
-            <div style="background:linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);border:2px solid #F59E0B;border-radius:12px;padding:14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;box-shadow:0 4px 12px rgba(245,158,11,0.15);">
-              <div>
-                <div style="font-size:13.5px;font-weight:800;color:#92400E;display:flex;align-items:center;gap:6px;">
-                  <span>🟡</span> Direct Website Booking &mdash; Pending Approval
-                </div>
-                <div style="font-size:12px;color:#B45309;margin-top:2px;">
-                  Review availability &amp; tariff. Click approve to confirm this booking into the active register.
-                </div>
-              </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="btn-sm" onclick="window.approveBooking('${b.booking_id}')" style="background:#059669;color:#fff;border:none;padding:8px 16px;font-size:12.5px;font-weight:800;border-radius:8px;cursor:pointer;box-shadow:0 2px 6px rgba(5,150,105,0.3);">
-                  ✅ Approve Booking
-                </button>
-                <button type="button" class="btn-sm" onclick="window.openFounderDiscountModal('${b.booking_id}')" style="background:#7c3aed;color:#fff;border:none;padding:8px 14px;font-size:12.5px;font-weight:700;border-radius:8px;cursor:pointer;box-shadow:0 2px 6px rgba(124,58,237,0.3);">
-                  🏷️ Special Discount
-                </button>
-                <button type="button" class="btn-sm" onclick="window.rejectBooking('${b.booking_id}')" style="background:#DC2626;color:#fff;border:none;padding:8px 14px;font-size:12.5px;font-weight:700;border-radius:8px;cursor:pointer;">
-                  ❌ Reject
-                </button>
-              </div>
-            </div>
-          ` : ''}
-
-          <!-- Top Contact & Communication Card -->
-          ${(() => {
-            const altMatch = (b.notes || '').match(/\[ALT_PHONE:\s*([^\]]+)\]/i);
-            const altPh = altMatch ? altMatch[1].trim() : '';
-            return `
-              <div style="background:#F8FAFC;border:1.5px solid var(--border);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-                  <div>
-                    <div style="font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;">Primary Phone</div>
-                    <div style="font-size:16px;font-weight:800;color:var(--dark);">${escapeHtml(b.phone || b.guest_phone || 'No phone')}</div>
-                  </div>
-                  <div style="display:flex;gap:6px;align-items:center;">
-                    <button class="sbk-action-btn wa" onclick="window.drawerOpenWhatsApp('${b.booking_id}', '${escapeHtml(b.phone || b.guest_phone || '')}', '${escapeHtml(b.guest_name || '')}', this)" style="height:34px;padding:0 12px;border-radius:8px;font-size:12px;display:inline-flex;align-items:center;gap:5px;background:#25D366;color:#fff;border:none;cursor:pointer;font-weight:700;" title="WhatsApp Primary">
-                      💬 WhatsApp
-                    </button>
-                    ${(b.phone || b.guest_phone) ? `
-                      <a href="tel:${b.phone || b.guest_phone}" class="sbk-action-btn call" style="width:34px;height:34px;border-radius:8px;font-size:15px;display:inline-flex;align-items:center;justify-content:center;background:#E2E8F0;text-decoration:none;" title="Call Primary">📞</a>
-                    ` : ''}
-                  </div>
-                </div>
-
-                ${altPh ? `
-                  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px dashed #CBD5E1;">
-                    <div>
-                      <div style="font-size:11px;color:#4F46E5;font-weight:800;text-transform:uppercase;">📱 Alternate Phone</div>
-                      <div style="font-size:14.5px;font-weight:800;color:#1E1B4B;">${escapeHtml(altPh)}</div>
-                    </div>
-                    <div style="display:flex;gap:6px;align-items:center;">
-                      <button class="sbk-action-btn wa" onclick="window.drawerOpenWhatsApp('${b.booking_id}', '${escapeHtml(altPh)}', '${escapeHtml(b.guest_name || '')}', this)" style="height:32px;padding:0 10px;border-radius:8px;font-size:11.5px;display:inline-flex;align-items:center;gap:4px;background:#10B981;color:#fff;border:none;cursor:pointer;font-weight:700;" title="WhatsApp Alternate">
-                        💬 WA Alt
-                      </button>
-                      <a href="tel:${altPh}" class="sbk-action-btn call" style="width:32px;height:32px;border-radius:8px;font-size:14px;display:inline-flex;align-items:center;justify-content:center;background:#E2E8F0;text-decoration:none;" title="Call Alternate">📞</a>
-                    </div>
-                  </div>
-                ` : ''}
-              </div>
-            `;
-          })()}
-            <div style="display:flex;gap:8px;align-items:center;">
-              <button class="sbk-action-btn wa" onclick="window.drawerOpenWhatsApp('${b.booking_id}', '${escapeHtml(b.phone || '')}', '${escapeHtml(b.guest_name || '')}', this)" style="height:36px;padding:0 12px;border-radius:8px;font-size:12.5px;display:inline-flex;align-items:center;gap:6px;background:#25D366;color:#fff;border:none;cursor:pointer;font-weight:700;" title="WhatsApp Guest">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="#fff"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.79.47 3.55 1.36 5.09L2 22l5.25-1.38c1.48.8 3.13 1.23 4.79 1.23h.01c5.46 0 9.9-4.45 9.9-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2m.01 1.67c2.2 0 4.26.86 5.82 2.42a8.18 8.18 0 0 1 2.41 5.83c0 4.54-3.7 8.23-8.24 8.23-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.2 8.2 0 0 1-1.26-4.37c.01-4.54 3.7-8.23 8.25-8.23M8.53 6.98c-.16 0-.43.06-.65.31s-.85.83-.85 2.02.87 2.35.99 2.51c.12.17 1.71 2.75 4.28 3.72 2.12.8 2.55.64 3.01.6.46-.05 1.5-.61 1.71-1.2.21-.59.21-1.09.15-1.19s-.23-.16-.48-.28-1.5-.74-1.73-.82c-.23-.08-.4-.12-.57.13s-.65.82-.8.99c-.15.17-.29.19-.55.06-.26-.13-1.09-.4-2.08-1.29-.77-.68-1.29-1.53-1.44-1.79-.15-.26-.02-.4.11-.53.12-.12.26-.31.4-.47.13-.16.17-.27.26-.45.09-.18.04-.34-.02-.47-.06-.13-.57-1.37-.78-1.87s-.42-.42-.57-.43z"/></svg>
-                ${b.phone ? 'WhatsApp' : 'Add Phone & WA'}
-              </button>
-              <button class="sbk-action-btn" onclick="window.openGuestPassModal('${b.booking_id}', '${escapeHtml(b.phone || '')}', '${escapeHtml(b.guest_name || '')}')" style="height:36px;padding:0 10px;border-radius:8px;font-size:12px;display:inline-flex;align-items:center;gap:5px;background:#0F172A;color:#fff;border:none;cursor:pointer;font-weight:700;" title="Digital Guest Pass">
-                🪪 Pass
-              </button>
-              ${b.phone ? `
-                <a href="tel:${b.phone}" class="sbk-action-btn call" style="width:36px;height:36px;border-radius:8px;font-size:16px;display:inline-flex;align-items:center;justify-content:center;background:#E2E8F0;text-decoration:none;" title="Call Guest">
-                  📞
-                </a>
-              ` : ''}
-            </div>
+          <!-- 2-Tab Segmented Switcher (Mobile 1-Page Optimized) -->
+          <div class="sbk-drawer-tabs" style="display:flex;gap:6px;background:#F1F5F9;padding:4px;border-radius:10px;">
+            <button id="sbkTabBtnActions" type="button" class="sbk-tab-btn active" onclick="window.switchDrawerTab('actions')" style="flex:1;padding:8px 10px;border-radius:8px;font-size:12px;font-weight:800;border:none;cursor:pointer;background:#0F172A;color:#fff;display:inline-flex;align-items:center;justify-content:center;gap:6px;box-shadow:0 2px 4px rgba(0,0,0,0.1);transition:all 0.15s ease;">
+              ⚡ Quick Actions (1 Page)
+            </button>
+            <button id="sbkTabBtnDetails" type="button" class="sbk-tab-btn" onclick="window.switchDrawerTab('details')" style="flex:1;padding:8px 10px;border-radius:8px;font-size:12px;font-weight:700;border:none;cursor:pointer;background:transparent;color:#475569;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:all 0.15s ease;">
+              📋 Details &amp; Khata (${payments ? payments.length : 0})
+            </button>
           </div>
 
-          <!-- Prominent Security Deposit Notification (If present) -->
-          ${(() => {
-            const sec = (typeof getSecurityDeposit === 'function' ? getSecurityDeposit(b) : (typeof window.getSecurityDeposit === 'function' ? window.getSecurityDeposit(b) : null)) || (b.notes && b.notes.includes('[SECURITY_DEPOSIT:') ? (() => { try { return JSON.parse(b.notes.match(/\[SECURITY_DEPOSIT:([\s\S]*?)\]/i)[1]); } catch(e){ return null; } })() : null);
-            const secAmt = parseFloat(sec?.amount || b.security_deposit_amount) || 0;
-            if (secAmt > 0) {
-              const isHeld = (sec?.status || b.security_deposit_status) === 'collected';
-              const isRef = (sec?.status || b.security_deposit_status) === 'refunded';
-              return `
-                <div style="background:${isHeld ? '#EFF6FF' : (isRef ? '#F0FDF4' : '#FFFBEB')};border:2px solid ${isHeld ? '#3B82F6' : (isRef ? '#10B981' : '#F59E0B')};border-radius:12px;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;box-shadow:0 2px 8px rgba(0,0,0,0.04);">
-                  <div style="display:flex;align-items:center;gap:10px;">
-                    <span style="font-size:24px;">🛡️</span>
-                    <div>
-                      <div style="font-size:11px;font-weight:800;color:${isHeld ? '#1E40AF' : (isRef ? '#166534' : '#92400E')};text-transform:uppercase;letter-spacing:0.5px;">Security Deposit (Refundable)</div>
-                      <div style="font-size:16px;font-weight:900;color:#0F172A;">
-                        ₹${secAmt.toLocaleString('en-IN')} 
-                        <span style="font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:12px;background:${isHeld ? '#DBEAFE' : (isRef ? '#DCFCE7' : '#FEF3C7')};color:${isHeld ? '#1D4ED8' : (isRef ? '#15803D' : '#B45309')};margin-left:4px;">
-                          ${isHeld ? '✅ Deposit Held (जमा है)' : (isRef ? '🟢 Refunded' : '🟡 Pending Collection')}
-                        </span>
-                      </div>
-                      ${sec?.mode || sec?.receivedBy ? `<div style="font-size:11px;color:#64748B;margin-top:2px;">Received via <strong>${sec.mode || 'UPI'}</strong>${sec.receivedBy ? ' by <strong>' + escapeHtml(sec.receivedBy) + '</strong>' : ''}${sec.receivedDate ? ' on ' + sec.receivedDate : ''}</div>` : ''}
-                    </div>
-                  </div>
-                  <div style="display:flex;gap:6px;align-items:center;">
-                    <button type="button" class="btn-sm" style="background:${isHeld ? '#2563EB' : '#059669'};color:#fff;border:none;padding:6px 12px;font-size:12px;font-weight:700;border-radius:6px;cursor:pointer;" onclick="if(window.showSecurityDepositModal) showSecurityDepositModal('${b.booking_id}')">
-                      🛡️ Manage Deposit
-                    </button>
-                  </div>
-                </div>
-              `;
-            }
-            return '';
-          })()}
+          <!-- ==================== TAB 1: ⚡ ACTIONS & COMPACT HERO (1-PAGE FIT) ==================== -->
+          <div id="sbkDrawerTabActions" style="display:flex;flex-direction:column;gap:10px;">
 
-          <!-- Stay Overview -->
-          <div style="border:1px solid var(--border);border-radius:12px;padding:14px;">
-            <div style="font-size:13px;font-weight:700;color:var(--dark);margin-bottom:10px;display:flex;align-items:center;gap:6px;">
-              <span>🏠 Property &amp; Dates</span>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13px;">
-              <div>
-                <span style="color:var(--muted);font-size:11px;">Property:</span><br>
-                <strong>${escapeHtml(propLabel(b.rooms) || b.room_id)}</strong>
+            <!-- Blocked Calendar Slot Banner -->
+            ${isBlocked ? `
+              <div style="background:linear-gradient(135deg, #F1F5F9 0%, #E2E8F0 100%);border:1.5px solid #94A3B8;border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <div>
+                  <div style="font-size:13px;font-weight:800;color:#1E293B;">🔒 Blocked Calendar Date</div>
+                  <div style="font-size:11px;color:#475569;">Convert to a real guest booking.</div>
+                </div>
+                <button type="button" class="btn-sm" onclick="if(window.calConvertBlockToBooking) window.calConvertBlockToBooking('${b.booking_id}', '${b.room_id}', '${b.check_in}', '${b.check_out}', this)" style="background:#059669;color:#fff;border:none;padding:7px 14px;font-size:12px;font-weight:800;border-radius:6px;cursor:pointer;">
+                  ➕ Convert Booking
+                </button>
               </div>
-              <div>
-                <span style="color:var(--muted);font-size:11px;">Channel:</span><br>
-                <span class="channel-badge ${bSrc ? bSrc.badgeClass : (isOnline ? 'channel-airbnb' : 'channel-direct')}" style="margin-top:2px;">
-                  ${bSrc ? bSrc.badge : (isOnline ? 'Airbnb' : 'Direct Booking')}
+            ` : ''}
+
+            <!-- Direct Website Pending Approval Banner -->
+            ${b.verification_status === 'pending' ? `
+              <div style="background:#FFFBEB;border:1.5px solid #F59E0B;border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <div>
+                  <div style="font-size:12.5px;font-weight:800;color:#92400E;">🟡 Website Booking — Pending Approval</div>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="btn-sm" onclick="window.approveBooking('${b.booking_id}')" style="background:#059669;color:#fff;border:none;padding:6px 12px;font-size:11.5px;font-weight:800;border-radius:6px;cursor:pointer;">
+                    ✅ Approve
+                  </button>
+                  <button type="button" class="btn-sm" onclick="window.rejectBooking('${b.booking_id}')" style="background:#DC2626;color:#fff;border:none;padding:6px 10px;font-size:11.5px;font-weight:700;border-radius:6px;cursor:pointer;">
+                    ❌ Reject
+                  </button>
+                </div>
+              </div>
+            ` : ''}
+
+            <!-- Compact Stay & Financial Hero Card (All Key Info In 1 Glance) -->
+            <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:10px 12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <div style="font-weight:800;font-size:13.5px;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                  🏠 ${escapeHtml(propLabel(b.rooms) || b.room_id)}
+                </div>
+                <span class="channel-badge ${bSrc ? bSrc.badgeClass : (isOnline ? 'channel-airbnb' : 'channel-direct')}" style="font-size:10.5px;padding:2px 7px;">
+                  ${bSrc ? bSrc.badge : (isOnline ? 'Airbnb' : 'Direct')}
                 </span>
               </div>
-              <div>
-                <span style="color:var(--muted);font-size:11px;">Check-In:</span><br>
-                <strong>${b.check_in || '-'} ${b.check_in_time ? `(${b.check_in_time})` : ''}</strong>
+              <div style="font-size:12px;color:#475569;margin-bottom:8px;">
+                📅 <strong>${b.check_in || '-'}</strong> → <strong>${b.check_out || '-'}</strong> (${b.check_in && b.check_out ? (b.check_in === b.check_out ? '1 Day' : calcNights(b.check_in, b.check_out) + 'N') : '1N'} · 👥 ${b.guests || 1} Guests)
               </div>
-              <div>
-                <span style="color:var(--muted);font-size:11px;">Check-Out:</span><br>
-                <strong>${b.check_out || '-'} ${b.check_out_time ? `(${b.check_out_time})` : ''}</strong>
-              </div>
-              <div>
-                <span style="color:var(--muted);font-size:11px;">Guests:</span><br>
-                <div style="display:flex;align-items:center;gap:6px;margin-top:2px;flex-wrap:wrap;">
-                  <strong style="color:var(--dark);font-size:14px;">👥 ${b.guests || 1} Guests${petCount > 0 ? ` · <span style="color:#059669;font-weight:800;">🐾 ${petCount} Pet${petCount > 1 ? 's' : ''}</span>` : ''}</strong>
-                  ${canM ? `<button type="button" class="btn-sm" onclick="window.quickEditGuestsAndPets('${b.booking_id}', ${b.guests || 1}, ${petCount})" style="padding:2px 8px;font-size:11px;background:#EEF2F6;border:1px solid #CBD5E1;border-radius:6px;cursor:pointer;font-weight:700;" title="Change guests or pets">✏️ Change</button>` : ''}
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:7px 10px;text-align:center;">
+                <div>
+                  <div style="font-size:10px;color:#64748B;font-weight:700;text-transform:uppercase;">Total Bill</div>
+                  <div style="font-size:13.5px;font-weight:900;color:#0F172A;">₹${tot.toLocaleString('en-IN')}</div>
+                </div>
+                <div>
+                  <div style="font-size:10px;color:#059669;font-weight:700;text-transform:uppercase;">Paid</div>
+                  <div style="font-size:13.5px;font-weight:900;color:#059669;">₹${pd.toLocaleString('en-IN')}</div>
+                </div>
+                <div>
+                  <div style="font-size:10px;color:${bal > 0 ? '#DC2626' : '#059669'};font-weight:700;text-transform:uppercase;">${bal > 0 ? 'Due' : 'Cleared'}</div>
+                  <div style="font-size:13.5px;font-weight:900;color:${bal > 0 ? '#DC2626' : '#059669'};">₹${Math.max(0, Math.round(bal)).toLocaleString('en-IN')}</div>
                 </div>
               </div>
-              <div>
-                <span style="color:var(--muted);font-size:11px;">Duration:</span><br>
-                <strong>${b.check_in && b.check_out ? (b.check_in === b.check_out ? '⚡ Day Use (1 Day)' : (calcNights(b.check_in, b.check_out) + ' Nights')) : '-'}</strong>
+            </div>
+
+            <!-- ⚡ Primary Quick Actions (UPAR) -->
+            <div>
+              <div style="font-size:10.5px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">
+                ⚡ Quick Actions
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <!-- 💬 WhatsApp Group Alert Generator -->
+                <button class="btn-sm" style="background:linear-gradient(135deg, #25D366 0%, #128C7E 100%);color:#fff;padding:10px;font-weight:800;font-size:12.5px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;box-shadow:0 2px 6px rgba(37,211,102,0.3);grid-column:span 2;" onclick="window.openBookingGroupWAModal('${b.booking_id}')" title="Generate &amp; Copy Caretaker / Staff WhatsApp Group Alert">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="#fff"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.79.47 3.55 1.36 5.09L2 22l5.25-1.38c1.48.8 3.13 1.23 4.79 1.23h.01c5.46 0 9.9-4.45 9.9-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2m.01 1.67c2.2 0 4.26.86 5.82 2.42a8.18 8.18 0 0 1 2.41 5.83c0 4.54-3.7 8.23-8.24 8.23-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.2 8.2 0 0 1-1.26-4.37c.01-4.54 3.7-8.23 8.25-8.23M8.53 6.98c-.16 0-.43.06-.65.31s-.85.83-.85 2.02.87 2.35.99 2.51c.12.17 1.71 2.75 4.28 3.72 2.12.8 2.55.64 3.01.6.46-.05 1.5-.61 1.71-1.2.21-.59.21-1.09.15-1.19s-.23-.16-.48-.28-1.5-.74-1.73-.82c-.23-.08-.4-.12-.57.13s-.65.82-.8.99c-.15.17-.29.19-.55.06-.26-.13-1.09-.4-2.08-1.29-.77-.68-1.29-1.53-1.44-1.79-.15-.26-.02-.4.11-.53.12-.12.26-.31.4-.47.13-.16.17-.27.26-.45.09-.18.04-.34-.02-.47-.06-.13-.57-1.37-.78-1.87s-.42-.42-.57-.43z"/></svg>
+                  <span>💬 WhatsApp Group Alert (Copy)</span>
+                </button>
+                ${canM ? `
+                  <button class="btn-sm" style="background:var(--primary);color:#fff;padding:9px;font-weight:800;font-size:12px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;box-shadow:0 2px 4px rgba(2,132,199,0.2);" onclick="window.drawerEditBooking('${b.booking_id}')">
+                    ✏️ Edit Booking
+                  </button>
+                ` : ''}
+                ${canM ? `
+                  <button class="btn-sm" style="background:#10B981;color:#fff;padding:9px;font-weight:800;font-size:12px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;box-shadow:0 2px 4px rgba(16,185,129,0.2);" onclick="showPaymentModal('${b.booking_id}')">
+                    💳 + Add Payment
+                  </button>
+                ` : ''}
+                <button class="btn-sm" style="background:#0F172A;color:#fff;padding:9px;font-weight:800;font-size:12px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;" onclick="window.openBookingReceiptModal('${b.booking_id}')">
+                  📄 Booking Receipt
+                </button>
+                <button class="btn-sm" style="background:#6366F1;color:#fff;padding:9px;font-weight:800;font-size:12px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;" onclick="window.drawerDuplicateBooking('${b.booking_id}')">
+                  📋 Duplicate Booking
+                </button>
+                <button class="btn-sm" style="background:#0284C7;color:#fff;padding:8px;font-weight:700;font-size:11.5px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;" onclick="window.openWithoutGSTInvoiceModal('${b.booking_id}')">
+                  📄 Bill (No GST)
+                </button>
+                <button class="btn-sm" style="background:#B45309;color:#fff;padding:8px;font-weight:700;font-size:11.5px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;" onclick="window.openGSTInvoiceModal('${b.booking_id}')">
+                  🧾 GST Tax Invoice
+                </button>
               </div>
             </div>
-            ${(b.check_in && b.check_out && b.check_in === b.check_out) ? `
-              <div style="margin-top:10px;background:#F5F3FF;border:1.5px solid #DDD6FE;border-radius:8px;padding:8px 12px;font-size:12px;color:#6D28D9;font-weight:700;display:flex;align-items:center;gap:6px;">
-                <span>⚡</span> Same-Day / Day-Use Stay: Check-in ${(b.check_in_time || '09:30 AM')} → Check-out ${(b.check_out_time || '04:30 PM')}
+
+            <!-- 🏠 Stay Operations & Management (NEECHE) -->
+            <div>
+              <div style="font-size:10.5px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">
+                🏠 Stay Operations
               </div>
-            ` : ''}
-            ${(b.check_in !== b.check_out && b.check_in_time && b.check_in_time < '12:00') ? `
-              <div style="margin-top:10px;background:#EFF6FF;border:1.5px solid #BFDBFE;border-radius:8px;padding:8px 12px;font-size:12px;color:#1D4ED8;font-weight:700;display:flex;align-items:center;gap:6px;">
-                <span>🌅</span> Early Check-In Arrival: ${(b.check_in_time)}
-              </div>
-            ` : ''}
-            ${(b.check_in !== b.check_out && b.check_out_time && b.check_out_time > '12:00') ? `
-              <div style="margin-top:10px;background:#FEF3C7;border:1.5px solid #FDE68A;border-radius:8px;padding:8px 12px;font-size:12px;color:#92400E;font-weight:700;display:flex;align-items:center;gap:6px;">
-                <span>🌇</span> Late Check-Out Departure: ${(b.check_out_time)}
-              </div>
-            ` : ''}
-            <div style="margin-top:10px;padding:8px 12px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-              <div style="font-size:12px;color:#334155;">
-                <span style="color:var(--muted);font-size:11px;">Booked By:</span><br>
-                <strong style="color:var(--dark);">👤 ${escapeHtml(b.booked_by || window._userNameCache?.[b.created_by] || 'Admin / Staff')}</strong>
-              </div>
-              <div style="font-size:12px;color:#334155;text-align:right;">
-                <span style="color:var(--muted);font-size:11px;">Booking Timestamp:</span><br>
-                <strong style="color:var(--dark);">🕒 ${window.formatDateTimeStamp ? window.formatDateTimeStamp(window.getBookingTimestamp ? window.getBookingTimestamp(b) : (b.created_at || '')) : 'N/A'}</strong>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <button class="btn-sm" style="background:#D97706;color:#fff;padding:8px;font-weight:700;font-size:11.5px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;" onclick="window.openLateCheckoutModal('${b.booking_id}')">
+                  🌇 Late Check-Out
+                </button>
+                <button class="btn-sm" style="background:#DC2626;color:#fff;padding:8px;font-weight:700;font-size:11.5px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;" onclick="window.drawerQuickCheckout('${b.booking_id}', '${b.room_id}')">
+                  ⚡ Early Check-Out
+                </button>
+                <button class="btn-sm" style="background:#8B5CF6;color:#fff;padding:8px;font-weight:700;font-size:11.5px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;" onclick="quickExtend('${b.booking_id}')">
+                  ⏭️ Extend Stay
+                </button>
+                <button class="btn-sm" style="background:#0F766E;color:#fff;padding:8px;font-weight:700;font-size:11.5px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;" onclick="showSecurityDepositModal('${b.booking_id}')">
+                  🛡️ Security Deposit
+                </button>
+                <button class="btn-sm outline" style="padding:8px;border-radius:8px;font-weight:700;font-size:11.5px;display:inline-flex;align-items:center;justify-content:center;gap:4px;" onclick="showGuestLedger('${escapeHtml(b.guest_name || '')}', '${b.booking_id}', '${b.phone || ''}', '${b.airbnb_confirmation_code || ''}')">
+                  📑 Guest Ledger
+                </button>
+                <button class="btn-sm" style="background:#4F46E5;color:#fff;padding:8px;font-weight:700;font-size:11.5px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;" onclick="window.openMultiPropertyReceiptModal('${b.stay_group_id || b.phone || b.booking_id}')">
+                  🏢 Group Receipt
+                </button>
+                ${canM ? `
+                  <button class="btn-sm" style="background:#7C3AED;color:#fff;padding:8px;font-weight:700;font-size:11.5px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;grid-column:span 2;" onclick="if(window.showGroupBookingModal) window.showGroupBookingModal('${b.booking_id}');">
+                    🎊 Group Manager
+                  </button>
+                ` : ''}
+                ${(canM && SESSION.role !== 'caretaker') ? `
+                  <button class="btn-sm" style="background:#EF4444;color:#fff;padding:8px;font-weight:700;font-size:11.5px;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;grid-column:span 2;" onclick="window.drawerDeleteBooking()">
+                    🗑️ Delete Booking
+                  </button>
+                ` : ''}
               </div>
             </div>
-            ${(() => {
-              const displayNotes = typeof cleanNotesForDisplay === 'function' ? cleanNotesForDisplay(b.notes) : (b.notes || '').replace(/\[SECURITY_DEPOSIT:[\s\S]*?\]/gi, '').trim();
-              return displayNotes ? `
-                <div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border);font-size:12.5px;color:var(--text-secondary);">
-                  <strong>Notes:</strong> ${escapeHtml(displayNotes)}
-                </div>
-              ` : '';
-            })()}
+
           </div>
 
-          <!-- Financial Breakdown & Payment History -->
-          <div style="border:1px solid var(--border);border-radius:12px;padding:14px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-              <div style="font-size:13px;font-weight:700;color:var(--dark);">💰 Payment Ledger</div>
-              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                <button class="btn-sm" onclick="window.openCustomPaymentQRModal({ guestName: '${escapeHtml(b.guest_name || '')}', phone: '${escapeHtml(b.phone || '')}', roomId: '${b.room_id || ''}', amount: ${bal > 0 ? Math.round(bal) : 0} })" style="background:linear-gradient(135deg, #4F46E5, #6366F1);color:#fff;border:none;padding:4px 10px;font-size:11.5px;font-weight:700;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;" title="Generate & Send Branded Payment QR for this Booking">💳 Send QR</button>
-                <button class="btn-sm" onclick="window.openBookingReceiptModal('${b.booking_id}')" style="background:#0F172A;color:#fff;border:none;padding:4px 9px;font-size:11.5px;font-weight:700;border-radius:6px;cursor:pointer;" title="Booking Confirmation & Advance Voucher (No GST)">📄 Receipt</button>
-                <button class="btn-sm" onclick="window.openWithoutGSTInvoiceModal('${b.booking_id}')" style="background:#92400E;color:#fff;border:none;padding:4px 9px;font-size:11.5px;font-weight:700;border-radius:6px;cursor:pointer;" title="Generate or View Bill Without GST (0% Tax / Clean Bill)">📄 Bill (No GST)</button>
-                <button class="btn-sm" onclick="window.openGSTInvoiceModal('${b.booking_id}')" style="background:#B45309;color:#fff;border:none;padding:4px 9px;font-size:11.5px;font-weight:700;border-radius:6px;cursor:pointer;" title="Generate or View GST Invoice">🧾 GST Bill</button>
-                <button class="btn-sm" onclick="window.openPOSTerminal && window.openPOSTerminal({ room_id: '${b.room_id}', guest_name: '${escapeHtml(b.guest_name || '')}', phone: '${escapeHtml(b.phone || '')}' })" style="background:#0F172A;color:#fff;border:none;padding:4px 9px;font-size:11.5px;font-weight:700;border-radius:6px;cursor:pointer;" title="Add Concierge Services / Add-Ons for this Stay">🛎️ Add-Ons</button>
-                ${canM ? `<button class="btn-sm" onclick="showPaymentModal('${b.booking_id}')" style="background:#10B981;color:#fff;border:none;padding:4px 10px;font-size:11.5px;">+ Add Payment</button>` : ''}
-              </div>
-            </div>
+          <!-- ==================== TAB 2: 📋 DETAILS & KHATA LEDGER ==================== -->
+          <div id="sbkDrawerTabDetails" style="display:none;flex-direction:column;gap:12px;">
 
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center;background:#F8FAFC;padding:10px;border-radius:8px;margin-bottom:12px;">
-              <div>
-                <span style="font-size:11px;color:var(--muted);">Total Bill</span><br>
-                <strong style="font-size:14px;">${(isOnline && tot === 0) ? '<span style="color:#B45309;font-size:12.5px;">⏳ Pending Payout</span>' : `₹${tot.toLocaleString('en-IN')}`}</strong>
-              </div>
-              <div>
-                <span style="font-size:11px;color:var(--muted);">Total Paid</span><br>
-                <strong style="font-size:14px;color:#059669;">${(isOnline && tot === 0 && pd === 0) ? '<span style="color:#4F46E5;font-size:12.5px;">Via Channel</span>' : `₹${pd.toLocaleString('en-IN')}`}</strong>
-              </div>
-              <div>
-                <span style="font-size:11px;color:var(--muted);">Balance Due</span><br>
-                <strong style="font-size:14px;color:${bal > 0 ? '#DC2626' : '#059669'};">₹${Math.max(0, Math.round(bal)).toLocaleString('en-IN')}</strong>
-              </div>
-            </div>
+            <!-- Full Contact & Communication Card -->
+            ${(() => {
+              const altMatch = (b.notes || '').match(/\[ALT_PHONE:\s*([^\]]+)\]/i);
+              const altPh = altMatch ? altMatch[1].trim() : '';
+              return `
+                <div style="background:#F8FAFC;border:1.5px solid var(--border);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                    <div>
+                      <div style="font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase;">Primary Phone</div>
+                      <div style="font-size:15px;font-weight:800;color:var(--dark);">${escapeHtml(b.phone || 'No phone')}</div>
+                    </div>
+                    <div style="display:flex;gap:6px;align-items:center;">
+                      <button class="sbk-action-btn wa" onclick="window.drawerOpenWhatsApp('${b.booking_id}', '${escapeHtml(b.phone || '')}', '${escapeHtml(b.guest_name || '')}', this)" style="height:32px;padding:0 12px;border-radius:8px;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;background:#25D366;color:#fff;border:none;cursor:pointer;font-weight:700;">
+                        💬 WhatsApp
+                      </button>
+                      ${b.phone ? `
+                        <a href="tel:${b.phone}" class="sbk-action-btn call" style="width:32px;height:32px;border-radius:8px;font-size:14px;display:inline-flex;align-items:center;justify-content:center;background:#E2E8F0;text-decoration:none;">📞</a>
+                      ` : ''}
+                    </div>
+                  </div>
 
+                  ${altPh ? `
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px dashed #CBD5E1;">
+                      <div>
+                        <div style="font-size:10.5px;color:#4F46E5;font-weight:800;text-transform:uppercase;">📱 Alternate Phone</div>
+                        <div style="font-size:14px;font-weight:800;color:#1E1B4B;">${escapeHtml(altPh)}</div>
+                      </div>
+                      <div style="display:flex;gap:6px;align-items:center;">
+                        <button class="sbk-action-btn wa" onclick="window.drawerOpenWhatsApp('${b.booking_id}', '${escapeHtml(altPh)}', '${escapeHtml(b.guest_name || '')}', this)" style="height:30px;padding:0 10px;border-radius:8px;font-size:11px;display:inline-flex;align-items:center;gap:4px;background:#10B981;color:#fff;border:none;cursor:pointer;font-weight:700;">
+                          💬 WA Alt
+                        </button>
+                        <a href="tel:${altPh}" class="sbk-action-btn call" style="width:30px;height:30px;border-radius:8px;font-size:13px;display:inline-flex;align-items:center;justify-content:center;background:#E2E8F0;text-decoration:none;">📞</a>
+                      </div>
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            })()}
+
+            <!-- Prominent Security Deposit Notification (If present) -->
             ${(() => {
               const sec = (typeof getSecurityDeposit === 'function' ? getSecurityDeposit(b) : (typeof window.getSecurityDeposit === 'function' ? window.getSecurityDeposit(b) : null)) || (b.notes && b.notes.includes('[SECURITY_DEPOSIT:') ? (() => { try { return JSON.parse(b.notes.match(/\[SECURITY_DEPOSIT:([\s\S]*?)\]/i)[1]); } catch(e){ return null; } })() : null);
               const secAmt = parseFloat(sec?.amount || b.security_deposit_amount) || 0;
@@ -1877,12 +1835,18 @@ window.openBookingDrawer = async function(bookingId) {
                 const isHeld = (sec?.status || b.security_deposit_status) === 'collected';
                 const isRef = (sec?.status || b.security_deposit_status) === 'refunded';
                 return `
-                  <div style="margin-bottom:12px;background:${isHeld ? '#EFF6FF' : (isRef ? '#F0FDF4' : '#FFFBEB')};border:1.5px solid ${isHeld ? '#93C5FD' : (isRef ? '#86EFAC' : '#FDE68A')};border-radius:8px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                  <div style="background:${isHeld ? '#EFF6FF' : (isRef ? '#F0FDF4' : '#FFFBEB')};border:1.5px solid ${isHeld ? '#3B82F6' : (isRef ? '#10B981' : '#F59E0B')};border-radius:12px;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
                     <div style="display:flex;align-items:center;gap:8px;">
-                      <span style="font-size:18px;">🛡️</span>
+                      <span style="font-size:22px;">🛡️</span>
                       <div>
-                        <div style="font-size:11px;font-weight:700;color:${isHeld ? '#1E40AF' : (isRef ? '#166534' : '#92400E')};text-transform:uppercase;letter-spacing:0.5px;">Security Deposit (Refundable)</div>
-                        <div style="font-size:14px;font-weight:900;color:#0F172A;">₹${secAmt.toLocaleString('en-IN')} <span style="font-size:11px;font-weight:600;color:${isHeld ? '#2563EB' : (isRef ? '#16A34A' : '#D97706')};">(${isHeld ? 'Deposit Held / जमा है' : (isRef ? 'Refunded' : 'Pending Collection')})</span></div>
+                        <div style="font-size:10.5px;font-weight:800;color:${isHeld ? '#1E40AF' : (isRef ? '#166534' : '#92400E')};text-transform:uppercase;letter-spacing:0.5px;">Security Deposit (Refundable)</div>
+                        <div style="font-size:15px;font-weight:900;color:#0F172A;">
+                          ₹${secAmt.toLocaleString('en-IN')} 
+                          <span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:10px;background:${isHeld ? '#DBEAFE' : (isRef ? '#DCFCE7' : '#FEF3C7')};color:${isHeld ? '#1D4ED8' : (isRef ? '#15803D' : '#B45309')};margin-left:4px;">
+                            ${isHeld ? '✅ Deposit Held (जमा है)' : (isRef ? '🟢 Refunded' : '🟡 Pending Collection')}
+                          </span>
+                        </div>
+                        ${sec?.mode || sec?.receivedBy ? `<div style="font-size:11px;color:#64748B;margin-top:2px;">Received via <strong>${sec.mode || 'UPI'}</strong>${sec.receivedBy ? ' by <strong>' + escapeHtml(sec.receivedBy) + '</strong>' : ''}${sec.receivedDate ? ' on ' + sec.receivedDate : ''}</div>` : ''}
                       </div>
                     </div>
                     <button type="button" class="btn-sm" style="background:${isHeld ? '#2563EB' : '#059669'};color:#fff;border:none;padding:5px 12px;font-size:11.5px;font-weight:700;border-radius:6px;cursor:pointer;" onclick="if(window.showSecurityDepositModal) showSecurityDepositModal('${b.booking_id}')">
@@ -1894,134 +1858,189 @@ window.openBookingDrawer = async function(bookingId) {
               return '';
             })()}
 
-            ${(payments && payments.length > 0) ? `
-              <div style="font-size:12px;">
-                <div style="font-weight:700;color:var(--muted);margin-bottom:8px;font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">Payment Audit &amp; Transactions:</div>
-                <div style="display:flex;flex-direction:column;gap:8px;">
-                ${payments.map(p => {
-                  const timeStr = window.formatDateTimeStamp ? window.formatDateTimeStamp(p.paid_at || p.created_at || p.payment_date, { withSeconds: true }) : (p.payment_date || '');
-                  const loggedBy = p.recorded_by 
-                    || window._userNameCache?.[p.created_by] 
-                    || (p.created_by && window._userNameCache?.[p.created_by])
-                    || b.booked_by 
-                    || window._userNameCache?.[b.created_by] 
-                    || (b.created_by ? 'Admin' : '') 
-                    || 'Admin';
-                  const isOD = (p.received_by || '').includes('OD') || (p.received_by || '').includes('Roost & Rest');
-                  return `
-                    <div style="background:#F8FAFC;border:1px solid var(--border-light);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
-                      <div style="flex:1;">
-                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                          <span style="font-weight:800;font-size:14px;color:var(--dark);">₹${(p.amount || 0).toLocaleString('en-IN')}</span>
-                          <span style="font-size:11px;font-weight:600;padding:2px 7px;border-radius:4px;background:#E2E8F0;color:#334155;">via ${escapeHtml(p.payment_mode || 'Payment')}</span>
-                          <span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px;background:${isOD ? '#EFF6FF' : '#ECFDF5'};color:${isOD ? '#1D4ED8' : '#047857'};border:1px solid ${isOD ? '#BFDBFE' : '#A7F3D0'};">
-                            ${isOD ? '🏦' : '💰'} Recd: ${escapeHtml(p.received_by || 'Staff')}
-                          </span>
-                        </div>
-                        <div style="color:#64748B;font-size:11px;margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                          <span style="display:inline-flex;align-items:center;gap:3px;" title="Payment Creation / Audit Timestamp">
-                            🕒 <strong>${timeStr}</strong>
-                          </span>
-                          <span style="background:#FEF3C7;color:#92400E;border:1px solid #FDE68A;padding:2px 8px;border-radius:6px;font-weight:700;display:inline-flex;align-items:center;gap:4px;font-size:11px;" title="User who entered this payment">
-                            👤 Logged by: <strong>${escapeHtml(loggedBy)}</strong>
-                          </span>
-                          ${p.verification_status === 'pending' ? '<span class="badge yellow" style="font-size:9.5px;padding:1px 6px;">🟡 Verification Pending</span>' : ''}
-                        </div>
-                        ${p.notes ? `<div style="font-size:11px;color:#64748B;margin-top:4px;background:#FFFFFF;border-left:2px solid #CBD5E1;padding:2px 6px;border-radius:2px;font-style:italic;">"${escapeHtml(p.notes)}"</div>` : ''}
-                      </div>
-                      ${canM ? `
-                        <div style="display:flex;align-items:center;gap:4px;margin-top:2px;">
-                          <button type="button" class="btn-sm" onclick="if(window.editPayment) window.editPayment(${p.id}, '${escapeHtml(b.booking_id)}'); else if(typeof editPayment==='function') editPayment(${p.id}, '${escapeHtml(b.booking_id)}');" title="Edit Payment / Change Receiver" style="background:#FFFFFF;border:1px solid #CBD5E1;padding:4px 8px;font-size:11px;border-radius:6px;cursor:pointer;font-weight:600;color:#334155;box-shadow:0 1px 2px rgba(0,0,0,0.05);">
-                            ✏️ Edit
-                          </button>
-                          ${canD ? `
-                            <button type="button" class="btn-sm" onclick="if(window.delPayment) window.delPayment(${p.id}, '${escapeHtml(b.booking_id)}'); else if(typeof delPayment==='function') delPayment(${p.id}, '${escapeHtml(b.booking_id)}');" title="Delete Payment" style="background:#FEF2F2;border:1px solid #FECACA;color:#DC2626;padding:4px 8px;font-size:11px;border-radius:6px;cursor:pointer;font-weight:700;">
-                              🗑️
-                            </button>
-                          ` : ''}
-                        </div>
-                      ` : ''}
-                    </div>
-                  `;
-                }).join('')}
+            <!-- Stay Overview Details -->
+            <div style="border:1px solid var(--border);border-radius:12px;padding:12px;">
+              <div style="font-size:12.5px;font-weight:800;color:var(--dark);margin-bottom:8px;display:flex;align-items:center;gap:6px;">
+                <span>🏠 Property &amp; Dates Details</span>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12.5px;">
+                <div>
+                  <span style="color:var(--muted);font-size:10.5px;">Property:</span><br>
+                  <strong>${escapeHtml(propLabel(b.rooms) || b.room_id)}</strong>
+                </div>
+                <div>
+                  <span style="color:var(--muted);font-size:10.5px;">Channel:</span><br>
+                  <span class="channel-badge ${bSrc ? bSrc.badgeClass : (isOnline ? 'channel-airbnb' : 'channel-direct')}" style="margin-top:2px;">
+                    ${bSrc ? bSrc.badge : (isOnline ? 'Airbnb' : 'Direct Booking')}
+                  </span>
+                </div>
+                <div>
+                  <span style="color:var(--muted);font-size:10.5px;">Check-In:</span><br>
+                  <strong>${b.check_in || '-'} ${b.check_in_time ? `(${b.check_in_time})` : ''}</strong>
+                </div>
+                <div>
+                  <span style="color:var(--muted);font-size:10.5px;">Check-Out:</span><br>
+                  <strong>${b.check_out || '-'} ${b.check_out_time ? `(${b.check_out_time})` : ''}</strong>
+                </div>
+                <div>
+                  <span style="color:var(--muted);font-size:10.5px;">Guests:</span><br>
+                  <div style="display:flex;align-items:center;gap:6px;margin-top:2px;">
+                    <strong style="color:var(--dark);font-size:13.5px;">👥 ${b.guests || 1} Guests</strong>
+                    ${canM ? `<button type="button" class="btn-sm" onclick="window.quickEditGuestCount('${b.booking_id}', ${b.guests || 1})" style="padding:2px 6px;font-size:10.5px;background:#EEF2F6;border:1px solid #CBD5E1;border-radius:6px;cursor:pointer;font-weight:700;" title="Change number of guests">✏️ Change</button>` : ''}
+                  </div>
+                </div>
+                <div>
+                  <span style="color:var(--muted);font-size:10.5px;">Duration:</span><br>
+                  <strong>${b.check_in && b.check_out ? (b.check_in === b.check_out ? '⚡ Day Use (1 Day)' : (calcNights(b.check_in, b.check_out) + ' Nights')) : '-'}</strong>
                 </div>
               </div>
-            ` : '<div style="font-size:12px;color:var(--muted);text-align:center;padding:8px 0;">No individual payments recorded yet.</div>'}
-          </div>
 
-          <!-- Guest IDs & Documents -->
-          <div style="border:1px solid var(--border);border-radius:12px;padding:14px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-              <div style="font-size:13px;font-weight:700;color:var(--dark);">🪪 ID Proof Documents</div>
-              <button class="btn-sm outline" onclick="window.openBookingIdUploadModal('${b.booking_id}')" style="padding:4px 8px;font-size:11px;">
-                Upload / Manage
-              </button>
+              ${(b.check_in && b.check_out && b.check_in === b.check_out) ? `
+                <div style="margin-top:8px;background:#F5F3FF;border:1px solid #DDD6FE;border-radius:8px;padding:6px 10px;font-size:11.5px;color:#6D28D9;font-weight:700;">
+                  ⚡ Day-Use Stay: Check-in ${(b.check_in_time || '09:30 AM')} → Check-out ${(b.check_out_time || '04:30 PM')}
+                </div>
+              ` : ''}
+              ${(b.check_in !== b.check_out && b.check_in_time && b.check_in_time < '12:00') ? `
+                <div style="margin-top:8px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:6px 10px;font-size:11.5px;color:#1D4ED8;font-weight:700;">
+                  🌅 Early Check-In Arrival: ${(b.check_in_time)}
+                </div>
+              ` : ''}
+              ${(b.check_in !== b.check_out && b.check_out_time && b.check_out_time > '12:00') ? `
+                <div style="margin-top:8px;background:#FEF3C7;border:1px solid #FDE68A;border-radius:8px;padding:6px 10px;font-size:11.5px;color:#92400E;font-weight:700;">
+                  🌇 Late Check-Out Departure: ${(b.check_out_time)}
+                </div>
+              ` : ''}
+
+              <div style="margin-top:8px;padding:6px 10px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+                <div style="font-size:11.5px;color:#334155;">
+                  <span style="color:var(--muted);font-size:10px;">Booked By:</span><br>
+                  <strong style="color:var(--dark);">👤 ${escapeHtml(b.booked_by || window._userNameCache?.[b.created_by] || 'Admin / Staff')}</strong>
+                </div>
+                <div style="font-size:11.5px;color:#334155;text-align:right;">
+                  <span style="color:var(--muted);font-size:10px;">Booking Timestamp:</span><br>
+                  <strong style="color:var(--dark);">🕒 ${window.formatDateTimeStamp ? window.formatDateTimeStamp(window.getBookingTimestamp ? window.getBookingTimestamp(b) : (b.created_at || '')) : 'N/A'}</strong>
+                </div>
+              </div>
+
+              ${(() => {
+                const displayNotes = typeof cleanNotesForDisplay === 'function' ? cleanNotesForDisplay(b.notes) : (b.notes || '').replace(/\[SECURITY_DEPOSIT:[\s\S]*?\]/gi, '').trim();
+                return displayNotes ? `
+                  <div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);font-size:12px;color:var(--text-secondary);">
+                    <strong>Notes:</strong> ${escapeHtml(displayNotes)}
+                  </div>
+                ` : '';
+              })()}
             </div>
-            <div>
-              ${typeof buildIdButtons === 'function' ? buildIdButtons(b) : (typeof window.buildIdButtons === 'function' ? window.buildIdButtons(b) : '')}
+
+            <!-- Financial Breakdown & Payment Ledger History -->
+            <div style="border:1px solid var(--border);border-radius:12px;padding:12px;">
+              <div style="font-size:12.5px;font-weight:800;color:var(--dark);margin-bottom:8px;">💰 Payment Ledger History</div>
+
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;text-align:center;background:#F8FAFC;padding:8px;border-radius:8px;margin-bottom:10px;">
+                <div>
+                  <span style="font-size:10px;color:var(--muted);">Total Bill</span><br>
+                  <strong style="font-size:13.5px;">${(isOnline && tot === 0) ? '<span style="color:#B45309;font-size:11.5px;">⏳ Pending</span>' : `₹${tot.toLocaleString('en-IN')}`}</strong>
+                </div>
+                <div>
+                  <span style="font-size:10px;color:var(--muted);">Total Paid</span><br>
+                  <strong style="font-size:13.5px;color:#059669;">${(isOnline && tot === 0 && pd === 0) ? '<span style="color:#4F46E5;font-size:11.5px;">Via Channel</span>' : `₹${pd.toLocaleString('en-IN')}`}</strong>
+                </div>
+                <div>
+                  <span style="font-size:10px;color:var(--muted);">Balance Due</span><br>
+                  <strong style="font-size:13.5px;color:${bal > 0 ? '#DC2626' : '#059669'};">₹${Math.max(0, Math.round(bal)).toLocaleString('en-IN')}</strong>
+                </div>
+              </div>
+
+              ${(payments && payments.length > 0) ? `
+                <div style="font-size:11.5px;">
+                  <div style="font-weight:700;color:var(--muted);margin-bottom:6px;font-size:10.5px;text-transform:uppercase;letter-spacing:0.5px;">Payment Audit &amp; Transactions:</div>
+                  <div style="display:flex;flex-direction:column;gap:6px;">
+                  ${payments.map(p => {
+                    const timeStr = window.formatDateTimeStamp ? window.formatDateTimeStamp(p.paid_at || p.created_at || p.payment_date, { withSeconds: true }) : (p.payment_date || '');
+                    const loggedBy = window._userNameCache?.[p.created_by] || (p.created_by ? 'Staff' : 'System');
+                    const isOD = (p.received_by || '').includes('OD') || (p.received_by || '').includes('Roost & Rest');
+                    return `
+                      <div style="background:#F8FAFC;border:1px solid var(--border-light);border-radius:8px;padding:8px 10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                        <div style="flex:1;">
+                          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <span style="font-weight:800;font-size:13px;color:var(--dark);">₹${(p.amount || 0).toLocaleString('en-IN')}</span>
+                            <span style="font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:4px;background:#E2E8F0;color:#334155;">via ${escapeHtml(p.payment_mode || 'Payment')}</span>
+                            <span style="font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:${isOD ? '#EFF6FF' : '#ECFDF5'};color:${isOD ? '#1D4ED8' : '#047857'};border:1px solid ${isOD ? '#BFDBFE' : '#A7F3D0'};">
+                              ${isOD ? '🏦' : '💰'} Recd: ${escapeHtml(p.received_by || 'Staff')}
+                            </span>
+                          </div>
+                          <div style="color:#64748B;font-size:10.5px;margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <span>🕒 <strong>${timeStr}</strong></span>
+                            <span style="background:#FEF3C7;color:#92400E;padding:1px 5px;border-radius:4px;font-weight:600;">✍️ ${escapeHtml(loggedBy)}</span>
+                            ${p.verification_status === 'pending' ? '<span class="badge yellow" style="font-size:9px;padding:1px 5px;">🟡 Verification Pending</span>' : ''}
+                          </div>
+                          ${p.notes ? `<div style="font-size:10.5px;color:#64748B;margin-top:2px;font-style:italic;">"${escapeHtml(p.notes)}"</div>` : ''}
+                        </div>
+                        ${canM ? `
+                          <div style="display:flex;align-items:center;gap:4px;">
+                            <button type="button" class="btn-sm" onclick="if(window.editPayment) window.editPayment(${p.id}, '${escapeHtml(b.booking_id)}'); else if(typeof editPayment==='function') editPayment(${p.id}, '${escapeHtml(b.booking_id)}');" style="background:#FFFFFF;border:1px solid #CBD5E1;padding:3px 7px;font-size:10.5px;border-radius:6px;cursor:pointer;font-weight:600;">
+                              ✏️
+                            </button>
+                            ${canD ? `
+                              <button type="button" class="btn-sm" onclick="if(window.delPayment) window.delPayment(${p.id}, '${escapeHtml(b.booking_id)}'); else if(typeof delPayment==='function') delPayment(${p.id}, '${escapeHtml(b.booking_id)}');" style="background:#FEF2F2;border:1px solid #FECACA;color:#DC2626;padding:3px 7px;font-size:10.5px;border-radius:6px;cursor:pointer;font-weight:700;">
+                                🗑️
+                              </button>
+                            ` : ''}
+                          </div>
+                        ` : ''}
+                      </div>
+                    `;
+                  }).join('')}
+                  </div>
+                </div>
+              ` : '<div style="font-size:11.5px;color:var(--muted);text-align:center;padding:6px 0;">No individual payments recorded yet.</div>'}
             </div>
+
           </div>
 
-          <!-- Operational Actions Group -->
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px;">
-            <button class="btn-sm" style="background:#D97706;color:#fff;padding:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="window.openLateCheckoutModal('${b.booking_id}')" title="Grant Late Check-Out (e.g. 04:30 PM) + optional fee &amp; alert housekeeping">
-              🌇 Late Check-Out
-            </button>
-            <button class="btn-sm" style="background:#DC2626;color:#fff;padding:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="window.drawerQuickCheckout('${b.booking_id}', '${b.room_id}')" title="Guest checkout now / early — save checkout &amp; trigger room cleaning">
-              ⚡ Early Check-Out
-            </button>
-            <button class="btn-sm" style="background:#25D366;color:#fff;padding:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="window.drawerOpenWhatsApp('${b.booking_id}', '${escapeHtml(b.phone || '')}', '${escapeHtml(b.guest_name || '')}', this)" title="Open WhatsApp Menu &amp; Templates">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="#fff"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.79.47 3.55 1.36 5.09L2 22l5.25-1.38c1.48.8 3.13 1.23 4.79 1.23h.01c5.46 0 9.9-4.45 9.9-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2m.01 1.67c2.2 0 4.26.86 5.82 2.42a8.18 8.18 0 0 1 2.41 5.83c0 4.54-3.7 8.23-8.24 8.23-1.48 0-2.93-.39-4.19-1.15l-.3-.17-3.12.82.83-3.04-.2-.32a8.2 8.2 0 0 1-1.26-4.37c.01-4.54 3.7-8.23 8.25-8.23M8.53 6.98c-.16 0-.43.06-.65.31s-.85.83-.85 2.02.87 2.35.99 2.51c.12.17 1.71 2.75 4.28 3.72 2.12.8 2.55.64 3.01.6.46-.05 1.5-.61 1.71-1.2.21-.59.21-1.09.15-1.19s-.23-.16-.48-.28-1.5-.74-1.73-.82c-.23-.08-.4-.12-.57.13s-.65.82-.8.99c-.15.17-.29.19-.55.06-.26-.13-1.09-.4-2.08-1.29-.77-.68-1.29-1.53-1.44-1.79-.15-.26-.02-.4.11-.53.12-.12.26-.31.4-.47.13-.16.17-.27.26-.45.09-.18.04-.34-.02-.47-.06-.13-.57-1.37-.78-1.87s-.42-.42-.57-.43z"/></svg>
-              💬 WhatsApp
-            </button>
-            <button class="btn-sm" style="background:#6366F1;color:#fff;padding:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="window.drawerDuplicateBooking('${b.booking_id}')" title="Duplicate this booking">
-              📋 Duplicate
-            </button>
-            <button class="btn-sm" style="background:#92400E;color:#fff;padding:10px;" onclick="showSecurityDepositModal('${b.booking_id}')">
-              🛡️ Security Deposit
-            </button>
-            <button class="btn-sm" style="background:#8B5CF6;color:#fff;padding:10px;" onclick="quickExtend('${b.booking_id}')">
-              ⏭️ Extend Stay
-            </button>
-            ${canM ? `
-              <button class="btn-sm" style="background:var(--primary);color:#fff;padding:10px;" onclick="window.drawerEditBooking('${b.booking_id}')">
-                ✏️ Edit Booking
-              </button>
-            ` : ''}
-            <button class="btn-sm" style="background:#0F766E;color:#fff;padding:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="window.openBookingIdUploadModal('${b.booking_id}')" title="Upload, View or Delete Guest ID Documents">
-              🪪 Manage IDs
-            </button>
-            <button class="btn-sm outline" style="padding:10px;" onclick="showGuestLedger('${escapeHtml(b.guest_name || '')}', '${b.booking_id}', '${b.phone || ''}', '${b.airbnb_confirmation_code || ''}')">
-              📑 Guest Ledger
-            </button>
-            <button class="btn-sm" style="background:#0F172A;color:#fff;padding:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="window.openBookingReceiptModal('${b.booking_id}')" title="Generate Booking Confirmation & Advance Receipt (Without GST)">
-              📄 Booking Receipt
-            </button>
-            <button class="btn-sm" style="background:#4F46E5;color:#fff;padding:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="window.openMultiPropertyReceiptModal('${b.stay_group_id || b.phone || b.booking_id}')" title="View Combined Multi-Property Receipt for this group or guest">
-              🏢 Group Receipt
-            </button>
-            ${canM ? `
-              <button class="btn-sm" style="background:#8B5CF6;color:#fff;padding:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="if(window.showGroupBookingModal) window.showGroupBookingModal('${b.booking_id}');" title="Group Booking Manager (Link or Merge Related Group Bookings)">
-                🎊 Group Manager
-              </button>
-            ` : ''}
-            <button class="btn-sm" style="background:#92400E;color:#fff;padding:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="window.openWithoutGSTInvoiceModal('${b.booking_id}')" title="Generate Bill Without GST">
-              📄 Without GST Invoice
-            </button>
-            <button class="btn-sm" style="background:#B45309;color:#fff;padding:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="window.openGSTInvoiceModal('${b.booking_id}')" title="Generate GST Tax Invoice">
-              🧾 GST Tax Invoice
-            </button>
-
-            ${canM ? `
-              <button class="btn-sm" style="background:#EF4444;color:#fff;padding:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="window.drawerDeleteBooking()" title="Delete this booking">
-                🗑️ Delete Booking
-              </button>
-            ` : ''}
-          </div>
         </div>
       </div>
     </div>
   `;
+};
+
+window.switchDrawerTab = function(tabName) {
+  const tActions = document.getElementById('sbkDrawerTabActions');
+  const tDetails = document.getElementById('sbkDrawerTabDetails');
+  const bActions = document.getElementById('sbkTabBtnActions');
+  const bDetails = document.getElementById('sbkTabBtnDetails');
+
+  if (tabName === 'details') {
+    if (tActions) tActions.style.display = 'none';
+    if (tDetails) tDetails.style.display = 'flex';
+    if (bActions) {
+      bActions.style.background = 'transparent';
+      bActions.style.color = '#475569';
+      bActions.style.boxShadow = 'none';
+      bActions.classList.remove('active');
+    }
+    if (bDetails) {
+      bDetails.style.background = '#0F172A';
+      bDetails.style.color = '#fff';
+      bDetails.style.boxShadow = '0 2px 4px rgba(0,0,0,0.1)';
+      bDetails.classList.add('active');
+    }
+  } else {
+    if (tActions) tActions.style.display = 'flex';
+    if (tDetails) tDetails.style.display = 'none';
+    if (bActions) {
+      bActions.style.background = '#0F172A';
+      bActions.style.color = '#fff';
+      bActions.style.boxShadow = '0 2px 4px rgba(0,0,0,0.1)';
+      bActions.classList.add('active');
+    }
+    if (bDetails) {
+      bDetails.style.background = 'transparent';
+      bDetails.style.color = '#475569';
+      bDetails.style.boxShadow = 'none';
+      bDetails.classList.remove('active');
+    }
+  }
 };
 
 window.drawerEditBooking = function(bookingId) {
@@ -2041,6 +2060,221 @@ window.drawerDuplicateBooking = function(bookingId) {
     window.duplicateBooking(bookingId);
   } else {
     alert('Duplicate booking function is unavailable.');
+  }
+};
+
+window.generateBookingWAMessage = function(b, paymentsList) {
+  if (!b) return '';
+  let nights = 1;
+  if (b.check_in && b.check_out) {
+    if (typeof window.calcNights === 'function') {
+      nights = window.calcNights(b.check_in, b.check_out);
+    } else {
+      try {
+        const d1 = new Date(b.check_in);
+        const d2 = new Date(b.check_out);
+        const diff = Math.round((d2 - d1) / (1000 * 60 * 60 * 24));
+        nights = diff > 0 ? diff : 1;
+      } catch(e) { nights = 1; }
+    }
+  }
+
+  const tot = Number(b.total_amount) || 0;
+  let pd = (window._sbkState?.cachedPaidMap || {})[b.booking_id];
+  if (pd === undefined) {
+    if (paymentsList && Array.isArray(paymentsList)) {
+      pd = paymentsList.filter(p => p.verification_status !== 'rejected').reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    } else if (b.advance !== undefined && b.advance !== null) {
+      pd = Number(b.advance) || 0;
+    } else {
+      pd = 0;
+    }
+  }
+  const due = Math.max(0, tot - pd);
+
+  // Property label: Black Beauty (FLAT102)
+  const nick = b.rooms?.nickname || '';
+  const unit = b.rooms?.unit_no || '';
+  let propTitle = '';
+  if (nick && unit) propTitle = `${nick} (${unit})`;
+  else propTitle = nick || unit || (typeof window.propLabel === 'function' ? window.propLabel(b.rooms) : '') || b.room_id || 'Property';
+
+  let rate = b.rooms?.rent_per_night;
+  if (!rate && window._sbkState?.rooms) {
+    const rObj = window._sbkState.rooms.find(r => r.room_id === b.room_id);
+    if (rObj?.rent_per_night) rate = rObj.rent_per_night;
+  }
+  if (!rate && window.rooms) {
+    const rObj = window.rooms.find(r => r.room_id === b.room_id);
+    if (rObj?.rent_per_night) rate = rObj.rent_per_night;
+  }
+  if (!rate && nights > 0 && tot > 0) {
+    rate = Math.round(tot / nights);
+  }
+  const propDisplay = rate ? `${propTitle} (₹${rate}/night)` : propTitle;
+
+  // Guest name & phone
+  const guest = (b.guest_name || 'Guest').trim();
+  const rawPhone = (b.phone || '').trim();
+  const digits = rawPhone.replace(/[^0-9]/g, '');
+  const phoneDisplay = digits.length >= 10 ? digits.slice(-10) : (rawPhone || 'N/A');
+
+  // Dates formatting: 23 Nov 2026
+  const fmtD = (dt) => {
+    if (!dt) return '';
+    try {
+      const parts = dt.split('-');
+      if (parts.length === 3) {
+        const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+        const day = parseInt(parts[2], 10);
+        const mIdx = parseInt(parts[1], 10) - 1;
+        const yr = parts[0];
+        if (mIdx >= 0 && mIdx < 12) {
+          return `${day} ${months[mIdx]} ${yr}`;
+        }
+      }
+      const d = new Date(dt.includes('T') ? dt : dt + 'T00:00:00');
+      return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    } catch(e) { return dt; }
+  };
+
+  const inTime = b.check_in_time || '14:00';
+  const outTime = b.check_out_time || '11:00';
+  const durationStr = `${nights} Night${nights > 1 ? 's' : ''}`;
+
+  const isOnline = b.booking_mode === 'Online-Airbnb' || !!b.airbnb_confirmation_code;
+  let source = b.booking_mode || (isOnline ? 'Online-Airbnb' : 'Offline');
+  if (source === 'Online-Airbnb') source = 'Airbnb';
+
+  return `🛎️ *NEW BOOKING CONFIRMED — 📒BOOKING DATA*
+━━━━━━━━━━━━━━━━━━
+🏠 *Property:* ${propDisplay}
+👤 *Guest:* ${guest}
+📞 *Phone:* ${phoneDisplay}
+📅 *Check-in:* ${fmtD(b.check_in)} (${inTime})
+📅 *Check-out:* ${fmtD(b.check_out)} (${outTime})
+🌙 *Duration:* ${durationStr}
+💰 *Total:* ₹${tot.toLocaleString('en-IN')} | Paid: ₹${pd.toLocaleString('en-IN')} | Due: ₹${due.toLocaleString('en-IN')}
+🌐 *Source:* ${source}
+━━━━━━━━━━━━━━━━━━
+Caretaker: Please prepare property.`;
+};
+
+window.openBookingGroupWAModal = async function(bookingId) {
+  if (!bookingId) return;
+  let b = (window._currentDrawerBooking && String(window._currentDrawerBooking.booking_id) === String(bookingId))
+    ? window._currentDrawerBooking
+    : (window._sbkState?.cachedBookings || []).find(x => String(x.booking_id) === String(bookingId));
+
+  if (!b) {
+    try {
+      const res = await sb.from('guest_register')
+        .select('*, rooms(nickname, unit_no, property_name, rent_per_night)')
+        .eq('booking_id', bookingId)
+        .maybeSingle();
+      b = res.data;
+    } catch(e) {}
+  }
+  if (!b) {
+    alert('Booking details could not be loaded.');
+    return;
+  }
+
+  // Fetch payments if not cached
+  let payments = null;
+  if ((window._sbkState?.cachedPaidMap || {})[b.booking_id] === undefined) {
+    try {
+      const { data } = await sb.from('payment_history').select('*').eq('booking_id', bookingId);
+      payments = data;
+    } catch(e) {}
+  }
+
+  const msgText = window.generateBookingWAMessage(b, payments);
+
+  const existing = document.getElementById('bookingGroupWAModalOverlay');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'bookingGroupWAModalOverlay';
+  overlay.className = 'modal-overlay';
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.65);backdrop-filter:blur(3px);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;animation:fadeIn 0.15s ease-out;';
+
+  overlay.innerHTML = `
+    <div style="background:#fff;border-radius:16px;max-width:520px;width:100%;box-shadow:0 20px 40px rgba(0,0,0,0.25);overflow:hidden;border:1px solid #E2E8F0;display:flex;flex-direction:column;max-height:90vh;">
+      <div style="background:linear-gradient(135deg, #25D366 0%, #128C7E 100%);color:#fff;padding:16px 20px;display:flex;align-items:center;justify-content:space-between;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="font-size:22px;">💬</span>
+          <div>
+            <h3 style="margin:0;font-size:16px;font-weight:800;color:#fff;">WhatsApp Group Booking Alert</h3>
+            <div style="font-size:11.5px;color:rgba(255,255,255,0.9);margin-top:2px;">Caretaker &amp; Staff Confirmation Message</div>
+          </div>
+        </div>
+        <button type="button" onclick="document.getElementById('bookingGroupWAModalOverlay').remove()" style="background:rgba(255,255,255,0.2);border:none;color:#fff;width:32px;height:32px;border-radius:50%;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;">&times;</button>
+      </div>
+
+      <div style="padding:18px 20px;overflow-y:auto;flex:1;">
+        <div style="font-size:12.5px;color:#475569;margin-bottom:12px;line-height:1.4;">
+          Yeh message formatted hai. <strong>Copy Message</strong> pe click karke WhatsApp group me paste karein ya direct WhatsApp open karein:
+        </div>
+
+        <div style="position:relative;">
+          <textarea id="waGroupAlertTextarea" readonly style="width:100%;height:270px;background:#F0FDF4;border:1.5px solid #86EFAC;border-radius:12px;padding:14px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:13px;line-height:1.55;color:#0F172A;resize:none;outline:none;box-sizing:border-box;white-space:pre-wrap;box-shadow:inset 0 2px 4px rgba(0,0,0,0.03);">${escapeHtml(msgText)}</textarea>
+        </div>
+
+        <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">
+          <button id="waCopyAlertBtn" type="button" onclick="window.copyBookingWAMessage(this)" style="flex:1;min-width:180px;background:linear-gradient(135deg, #25D366 0%, #128C7E 100%);color:#fff;border:none;padding:12px 18px;border-radius:10px;font-weight:800;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 4px 12px rgba(37,211,102,0.35);transition:all 0.15s ease;">
+            <span>📋</span>
+            <span id="waCopyBtnLabel">Copy Message</span>
+          </button>
+          
+          <a id="waDirectSendLink" href="https://api.whatsapp.com/send?text=${encodeURIComponent(msgText)}" target="_blank" rel="noopener noreferrer" style="background:#0F172A;color:#fff;border:none;padding:12px 18px;border-radius:10px;font-weight:700;font-size:13.5px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;">
+            <span>📲</span>
+            <span>Open WhatsApp</span>
+          </a>
+        </div>
+      </div>
+
+      <div style="background:#F8FAFC;padding:12px 20px;border-top:1px solid #E2E8F0;display:flex;justify-content:flex-end;">
+        <button type="button" onclick="document.getElementById('bookingGroupWAModalOverlay').remove()" style="background:#E2E8F0;border:none;color:#334155;padding:8px 16px;border-radius:8px;font-weight:700;font-size:12.5px;cursor:pointer;">Close</button>
+      </div>
+    </div>
+  `;
+
+  overlay.onclick = (e) => {
+    if (e.target === overlay) overlay.remove();
+  };
+
+  document.body.appendChild(overlay);
+};
+
+window.copyBookingWAMessage = function(btn) {
+  const ta = document.getElementById('waGroupAlertTextarea');
+  if (!ta) return;
+  const text = ta.value;
+
+  const onSuccess = () => {
+    const lbl = document.getElementById('waCopyBtnLabel');
+    if (lbl) lbl.textContent = '✅ Copied to Clipboard!';
+    if (btn) btn.style.background = '#059669';
+    if (window.fsn && fsn.success) {
+      fsn.success('Copied!', 'Booking message copied to clipboard. Paste into your WhatsApp group.');
+    }
+    setTimeout(() => {
+      if (lbl) lbl.textContent = 'Copy Message';
+      if (btn) btn.style.background = 'linear-gradient(135deg, #25D366 0%, #128C7E 100%)';
+    }, 2500);
+  };
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(onSuccess).catch(() => {
+      ta.select();
+      document.execCommand('copy');
+      onSuccess();
+    });
+  } else {
+    ta.select();
+    document.execCommand('copy');
+    onSuccess();
   }
 };
 
@@ -2073,118 +2307,73 @@ window.drawerMarkReview = async function(bookingId, guestName) {
   if (typeof window.openBookingDrawer === 'function') window.openBookingDrawer(bookingId);
 };
 
-window.quickEditGuestsAndPets = async function(bookingId, currentGuests, currentPets) {
-  const gVal = parseInt(currentGuests, 10) || 1;
-  const pVal = parseInt(currentPets, 10) || 0;
-
-  document.getElementById('quickGuestPetModal')?.remove();
-  const modal = document.createElement('div');
-  modal.id = 'quickGuestPetModal';
-  modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.65);backdrop-filter:blur(4px);z-index:999999;display:flex;align-items:center;justify-content:center;padding:16px;';
-  modal.innerHTML = `
-    <div style="background:#ffffff;border-radius:18px;max-width:360px;width:100%;padding:22px;box-shadow:0 12px 30px rgba(0,0,0,0.25);animation:fadeIn 0.2s ease;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-        <h3 style="margin:0;font-size:17px;font-weight:800;color:#0F172A;">👥 Edit Guests &amp; Pets</h3>
-        <button type="button" onclick="document.getElementById('quickGuestPetModal').remove()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#94A3B8;padding:4px;">✕</button>
-      </div>
-
-      <div style="margin-bottom:14px;">
-        <label style="display:block;font-size:13px;font-weight:700;color:#334155;margin-bottom:6px;">👥 Number of Guests</label>
-        <input type="number" id="quickModalGuests" min="1" max="50" value="${gVal}" style="width:100%;padding:10px 12px;border:1.5px solid #CBD5E1;border-radius:10px;font-size:15px;font-weight:700;box-sizing:border-box;" />
-      </div>
-
-      <div style="margin-bottom:18px;">
-        <label style="display:block;font-size:13px;font-weight:700;color:#0F172A;margin-bottom:6px;">🐾 Pets (कुत्ते/बिल्ली)</label>
-        <input type="number" id="quickModalPets" min="0" max="10" value="${pVal}" placeholder="0 (No pets)" style="width:100%;padding:10px 12px;border:1.5px solid #10B981;background:#F0FDF4;border-radius:10px;font-size:15px;font-weight:700;box-sizing:border-box;color:#047857;" />
-        <div style="font-size:11px;color:#64748B;margin-top:4px;">Enter 1 or more if guest is bringing a dog or cat.</div>
-      </div>
-
-      <div style="display:flex;gap:10px;justify-content:flex-end;">
-        <button type="button" onclick="document.getElementById('quickGuestPetModal').remove()" style="padding:9px 16px;background:#F1F5F9;border:1px solid #CBD5E1;border-radius:10px;font-size:13px;font-weight:700;color:#475569;cursor:pointer;">Cancel</button>
-        <button type="button" id="btnSaveQuickGuestPet" onclick="window.saveQuickGuestsAndPets('${bookingId}')" style="padding:9px 18px;background:var(--primary);color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px var(--primary-glow);">💾 Save Changes</button>
-      </div>
-    </div>
-  `;
-  document.body.appendChild(modal);
-  document.getElementById('quickModalGuests')?.focus();
-};
-
-window.saveQuickGuestsAndPets = async function(bookingId) {
-  const gCount = parseInt(document.getElementById('quickModalGuests')?.value, 10) || 1;
-  const pCount = Math.max(parseInt(document.getElementById('quickModalPets')?.value, 10) || 0, 0);
-
-  const btn = document.getElementById('btnSaveQuickGuestPet');
-  if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+window.quickEditGuestCount = async function(bookingId, currentGuests) {
+  const currentVal = parseInt(currentGuests, 10) || 1;
+  const rawInput = prompt('👥 Enter updated number of guests for this booking:', currentVal);
+  if (rawInput === null) return;
+  const newCount = parseInt(rawInput, 10);
+  if (isNaN(newCount) || newCount < 1 || newCount > 50) {
+    if (typeof fsn !== 'undefined' && fsn.error) {
+      fsn.error('Invalid Guest Count', 'Please enter a valid number of guests between 1 and 50.');
+    } else {
+      alert('Please enter a valid number of guests between 1 and 50.');
+    }
+    return;
+  }
 
   try {
-    let currentNotes = '';
-    const { data: bData } = await sb.from('guest_register').select('notes').eq('booking_id', bookingId).single();
-    if (bData && bData.notes) currentNotes = bData.notes;
-
-    let updatedNotes = currentNotes.replace(/\s*\[PETS?:\s*\d+\]/gi, '').trim();
-    if (pCount > 0) {
-      updatedNotes = updatedNotes ? `${updatedNotes} | [PETS: ${pCount}]` : `[PETS: ${pCount}]`;
+    if (typeof fsn !== 'undefined' && fsn.info) {
+      fsn.info('Updating...', 'Saving new guest count...');
     }
 
-    try {
-      const { error } = await sb.from('guest_register').update({
-        guests: gCount,
-        pets: pCount,
-        notes: updatedNotes || null
-      }).eq('booking_id', bookingId);
+    const { error } = await sb.from('guest_register').update({ guests: newCount }).eq('booking_id', bookingId);
+    if (error) throw error;
 
-      if (error) {
-        await sb.from('guest_register').update({
-          guests: gCount,
-          notes: updatedNotes || null
-        }).eq('booking_id', bookingId);
-      }
-    } catch (_) {
-      await sb.from('guest_register').update({
-        guests: gCount,
-        notes: updatedNotes || null
-      }).eq('booking_id', bookingId);
+    // Update in memory caches
+    if (window._sbkState && window._sbkState.cachedBookings) {
+      const bk = window._sbkState.cachedBookings.find(x => x.booking_id === bookingId);
+      if (bk) { bk.guests = newCount; bk.adults = newCount; }
+    }
+    if (window._cachedBookings) {
+      const bk = window._cachedBookings.find(x => x.booking_id === bookingId);
+      if (bk) { bk.guests = newCount; bk.adults = newCount; }
+    }
+    if (window._allBookings) {
+      const bk = window._allBookings.find(x => x.booking_id === bookingId);
+      if (bk) { bk.guests = newCount; bk.adults = newCount; }
+    }
+    if (window._currentDrawerBooking && window._currentDrawerBooking.booking_id === bookingId) {
+      window._currentDrawerBooking.guests = newCount;
+      window._currentDrawerBooking.adults = newCount;
     }
 
-    const updateMem = (bk) => {
-      if (bk) {
-        bk.guests = gCount;
-        bk.adults = gCount;
-        bk.pets = pCount;
-        bk.pet_count = pCount;
-        bk.notes = updatedNotes;
-      }
-    };
-    if (window._sbkState?.cachedBookings) updateMem(window._sbkState.cachedBookings.find(x => x.booking_id === bookingId));
-    if (window._cachedBookings) updateMem(window._cachedBookings.find(x => x.booking_id === bookingId));
-    if (window._allBookings) updateMem(window._allBookings.find(x => x.booking_id === bookingId));
-    if (window._currentDrawerBooking?.booking_id === bookingId) updateMem(window._currentDrawerBooking);
-
-    document.getElementById('quickGuestPetModal')?.remove();
     if (typeof fsn !== 'undefined' && fsn.success) {
-      fsn.success('Saved', `✅ Updated to ${gCount} Guests · ${pCount > 0 ? `${pCount} Pet${pCount > 1 ? 's' : ''}` : 'No pets'}`);
+      fsn.success('Guests Updated', `✅ Guest count updated to ${newCount} guests!`);
     }
 
-    if (typeof window.openBookingDrawer === 'function') window.openBookingDrawer(bookingId);
-    if (typeof window.renderSmartManageBookings === 'function') window.renderSmartManageBookings();
+    // Refresh drawer
+    window.openBookingDrawer(bookingId);
+
+    // Refresh smart booking list/cards
+    if (typeof window.renderSmartManageBookings === 'function') {
+      window.renderSmartManageBookings();
+    }
   } catch (err) {
-    console.error('Failed to save guests and pets:', err);
-    alert('Failed to save: ' + (err.message || 'Error'));
-    if (btn) { btn.disabled = false; btn.textContent = '💾 Save Changes'; }
+    console.error('Failed to update guest count:', err);
+    if (typeof fsn !== 'undefined' && fsn.error) {
+      fsn.error('Update Failed', err.message || 'Could not update guest count.');
+    } else {
+      alert('Failed to update guests: ' + (err.message || 'Error'));
+    }
   }
 };
 
-window.quickEditGuestCount = function(bookingId, currentGuests) {
-  const currentPets = (window._currentDrawerBooking?.booking_id === bookingId) ? (window._currentDrawerBooking.pets || 0) : 0;
-  window.quickEditGuestsAndPets(bookingId, currentGuests, currentPets);
-};
-
-window.quickEditPetCount = function(bookingId, currentPets) {
-  const currentGuests = (window._currentDrawerBooking?.booking_id === bookingId) ? (window._currentDrawerBooking.guests || 1) : 1;
-  window.quickEditGuestsAndPets(bookingId, currentGuests, currentPets);
-};
-
 window.drawerDeleteBooking = async function() {
+  if (window.SESSION?.role === 'caretaker') {
+    if (window.fsn) fsn.error('Permission Denied', '⚠️ Caretakers are not allowed to delete bookings.');
+    else alert('Permission Denied: Caretakers are not allowed to delete bookings.');
+    return;
+  }
   const b = window._currentDrawerBooking;
   if (!b) return;
   const bookingId = b.booking_id;
@@ -2263,7 +2452,7 @@ window.renderSmartBookingsResultsOnly = function() {
   const rooms = window._sbkState.cachedRooms || [];
   const paidMap = window._sbkState.cachedPaidMap || window._bkPaidMap || {};
   const today = new Date().toISOString().slice(0, 10);
-  const canM = ['owner','admin','manager','moderator','developer'].includes(SESSION.role);
+  const canM = ['owner','admin','manager','moderator','developer','caretaker'].includes(SESSION.role);
   const tab = window._sbkState.activeTab || 'today';
   const sq = (window._sbkState.searchQuery || '').trim().toLowerCase();
 
@@ -2487,10 +2676,20 @@ async function renderSmartAddBooking(prefillOpts) {
   renderShell(`<div class="loading" style="padding:40px;text-align:center;"><div class="spinner"></div><div style="margin-top:10px;font-weight:600;color:var(--muted);">Loading Instant Booking Wizard...</div></div>`, 'bookings');
 
   // Load rooms and recent bookings for conflict checking
-  const [{ data: rooms }, { data: existingBookings }] = await Promise.all([
+  const [{ data: rawRooms }, { data: existingBookings }] = await Promise.all([
     sb.from('rooms').select('room_id, unit_no, nickname, property_name, rent_per_night, bookable').order('unit_no'),
     sb.from('guest_register').select('booking_id, room_id, check_in, check_out, guest_name, is_cancelled').gte('check_out', today).order('check_in', { ascending: true })
   ]);
+
+  let rooms = rawRooms || [];
+  if (SESSION.role === 'caretaker') {
+    if (!window._myAssignedRooms || !window._myAssignedRooms.length) {
+      if (typeof window.resolveCaretakerRooms === 'function') await window.resolveCaretakerRooms();
+    }
+    if (window._myAssignedRooms?.length) {
+      rooms = (rooms || []).filter(r => window._myAssignedRooms.includes(r.room_id));
+    }
+  }
 
   window._roomsCache = rooms || [];
   window._cachedRooms = rooms || [];
@@ -2546,13 +2745,18 @@ async function renderSmartAddBooking(prefillOpts) {
         <div class="form-grid">
           <div class="form-group">
             <label style="font-weight:700;">Mobile Phone * <small style="color:var(--muted);">(10 Digits)</small></label>
-            <input id="guestPhone" type="tel" placeholder="e.g. 9560172711" value="${pre.guestPhone || ''}"
-              oninput="window.onSmartPhoneInput(this.value)" style="font-size:14px;font-weight:600;" />
+            <input id="guestPhone" type="tel" inputmode="numeric" placeholder="e.g. 9560172711" value="${pre.guestPhone || ''}"
+              oninput="window.handleSmartPhoneInput(this)"
+              onfocus="this.select()"
+              onpaste="window.handleSmartPhonePaste(event, this)"
+              autocomplete="tel"
+              style="font-size:15px;font-weight:700;letter-spacing:0.5px;" />
           </div>
           <div class="form-group">
             <label style="font-weight:700;">Guest Name *</label>
-            <input id="guestName" placeholder="Full name of guest (e.g. Guest Name)" value="${pre.guestName || ''}"
-              style="font-size:14px;font-weight:600;" />
+            <input id="guestName" placeholder="Full name of guest (e.g. Praveen Singh)" value="${pre.guestName || ''}"
+              onfocus="this.select()"
+              style="font-size:15px;font-weight:700;" />
           </div>
         </div>
 
@@ -2562,7 +2766,7 @@ async function renderSmartAddBooking(prefillOpts) {
             <span style="font-size:11px;color:var(--muted);font-weight:500;">(Optional — WhatsApp, Family, Office)</span>
           </label>
           <input id="guestAltPhone" type="tel" inputmode="numeric" placeholder="Second mobile (e.g. 9876543210)" value="${pre.guestAltPhone || ''}"
-            oninput="window.onSmartPhoneInput && window.onSmartPhoneInput(this.value)"
+            oninput="window.handleSmartPhoneInput ? window.handleSmartPhoneInput(this) : (window.onSmartPhoneInput && window.onSmartPhoneInput(this.value))"
             style="font-size:14px;font-weight:600;" />
           <div style="font-size:11px;color:var(--muted);margin-top:2px;">Guest can be looked up &amp; contacted via either phone number.</div>
         </div>
@@ -2707,11 +2911,17 @@ async function renderSmartAddBooking(prefillOpts) {
           <div class="form-grid">
             <div class="form-group">
               <label style="font-weight:700;">Grand Total Stay Amount ₹ *</label>
-              <input id="multiTotalAmount" type="number" placeholder="0" value="0" oninput="window.recalcMultiTotals(true)" style="font-size:16px;font-weight:800;" />
+              <input id="multiTotalAmount" type="number" inputmode="numeric" placeholder="0" value="0" 
+                oninput="this.dataset.userCustomized='true';window.recalcMultiTotals(true)" 
+                onfocus="this.select()" onwheel="this.blur()"
+                style="font-size:16px;font-weight:800;border-radius:8px;" />
             </div>
             <div class="form-group">
               <label style="font-weight:700;">Total Advance Received ₹</label>
-              <input id="multiAdvanceAmt" type="number" placeholder="0" value="${pre.advanceAmt || 0}" oninput="window.recalcMultiTotals(true)" style="font-size:16px;font-weight:800;color:#059669;" />
+              <input id="multiAdvanceAmt" type="number" inputmode="numeric" placeholder="0" value="${pre.advanceAmt || 0}" 
+                oninput="window.recalcMultiTotals(true)" 
+                onfocus="this.select()" onwheel="this.blur()"
+                style="font-size:16px;font-weight:800;color:#059669;border-radius:8px;" />
             </div>
           </div>
 
@@ -2725,9 +2935,9 @@ async function renderSmartAddBooking(prefillOpts) {
               </select>
             </div>
             <div class="form-group">
-              <label style="font-weight:700;margin-bottom:4px;" id="smartAdvReceivedByLabel">💰 Received By *</label>
+              <label style="font-weight:700;" id="smartAdvReceivedByLabel">💰 Received By *</label>
               <select id="advReceivedBy" style="font-weight:600;">
-                <option value="">-- Select Receiver --</option>
+                <option value="">-- Select Team Member --</option>
               </select>
             </div>
           </div>
@@ -2772,11 +2982,7 @@ async function renderSmartAddBooking(prefillOpts) {
             </div>
             <div class="form-group">
               <label style="font-weight:700;">Number of Guests</label>
-              <input id="guests" type="number" min="1" max="50" value="${pre.guests || 2}" />
-            </div>
-            <div class="form-group">
-              <label style="font-weight:700;">🐾 Pets (कुत्ते/बिल्ली)</label>
-              <input id="petCount" type="number" min="0" max="10" value="${pre.pets || pre.pet_count || 0}" placeholder="0 (No pets)" />
+              <input id="guests" type="number" min="1" max="50" value="${pre.guests || 2}" onfocus="this.select()" onwheel="this.blur()" />
             </div>
           </div>
 
@@ -2891,9 +3097,9 @@ async function renderSmartAddBooking(prefillOpts) {
               </select>
             </div>
             <div class="form-group">
-              <label style="font-weight:700;margin-bottom:4px;" id="smartAdvReceivedByLabel">💰 Received By *</label>
+              <label style="font-weight:700;" id="smartAdvReceivedByLabel">💰 Received By *</label>
               <select id="advReceivedBy" style="font-weight:600;">
-                <option value="">-- Select Receiver --</option>
+                <option value="">-- Select Team Member --</option>
               </select>
             </div>
           </div>
@@ -3251,7 +3457,6 @@ window.onSmartDateChange = function(source) {
   }
 
   window.triggerLiveRadarCheck();
-  window.suggestDefaultPrice();
   window.recalcSmartPrice();
 };
 
@@ -3339,6 +3544,23 @@ window.setQuickAdvance = function(val) {
   window.recalcSmartPrice();
 };
 
+let _smartPhoneDebounceTimer = null;
+window.handleSmartPhoneInput = function(inputEl) {
+  clearTimeout(_smartPhoneDebounceTimer);
+  _smartPhoneDebounceTimer = setTimeout(() => {
+    window.onSmartPhoneInput(inputEl.value);
+  }, 250);
+};
+
+window.handleSmartPhonePaste = function(e, inputEl) {
+  e.preventDefault();
+  const pasteData = (e.clipboardData || window.clipboardData).getData('text') || '';
+  const digits = pasteData.replace(/\D/g, '');
+  const clean10 = digits.slice(-10);
+  inputEl.value = clean10;
+  window.handleSmartPhoneInput(inputEl);
+};
+
 window.recalcSmartPrice = function() {
   const ci = document.getElementById('checkIn')?.value;
   const co = document.getElementById('checkOut')?.value;
@@ -3402,8 +3624,8 @@ window.onSmartPhoneInput = async function(val) {
 
   if (clean.length === 10) {
     const { data: pastStays, error } = await sb.from('guest_register')
-      .select('booking_id, guest_name, phone, guest_phone, room_id, check_in, check_out, total_amount, client_rating, notes, rooms(nickname, property_name, unit_no)')
-      .or(`phone.ilike.%${clean}%,guest_phone.ilike.%${clean}%,notes.ilike.%${clean}%`)
+      .select('guest_name, phone, check_in, check_out, total_amount, id_proof_photo_paths, id_proof_photo_path, id_proof_front_paths, id_proof_back_paths, id_proof_type, id_proof_no, client_rating, rating_notes, rooms(nickname, property_name)')
+      .or(`phone.ilike.%${clean}%,phone.eq.${clean},phone.eq.+91${clean},phone.eq.91${clean},phone.eq.0${clean}`)
       .neq('is_cancelled', true)
       .order('check_in', { ascending: false });
 
@@ -3454,11 +3676,10 @@ window.onSmartPhoneInput = async function(val) {
               <div style="display:flex;flex-direction:column;gap:5px;">
                 ${pastStays.slice(0, 4).map(p => {
                   const rNick = p.rooms?.nickname || p.rooms?.property_name || p.room_id || 'Homestay';
-                  const rUnit = p.rooms?.unit_no ? ` (${p.rooms.unit_no})` : '';
                   const dates = (p.check_in && p.check_out) ? `${formatDate(p.check_in)} → ${formatDate(p.check_out)}` : (p.check_in || '-');
                   return `
                     <div style="display:flex;justify-content:space-between;align-items:center;background:rgba(0,0,0,0.25);padding:5px 8px;border-radius:6px;font-size:11.5px;color:#F1F5F9;">
-                      <span>🏠 <strong>${escapeHtml(rNick)}${escapeHtml(rUnit)}</strong> (${escapeHtml(dates)})</span>
+                      <span>🏠 <strong>${escapeHtml(rNick)}</strong> (${escapeHtml(dates)})</span>
                       <span style="font-weight:800;color:#34D399;">₹${(Number(p.total_amount) || 0).toLocaleString('en-IN')}</span>
                     </div>
                   `;
@@ -3501,58 +3722,28 @@ window.reusePastGuestIds = async function(phone) {
 };
 
 window.loadSmartReceivers = async function() {
-  const advSel = document.getElementById('advReceivedBy');
+  const sel = document.getElementById('advReceivedBy');
   const secSel = document.getElementById('secReceivedBy');
-  if (!advSel && !secSel) return;
-
-  const data = (typeof loadReceiveByHolders === 'function')
-    ? await loadReceiveByHolders()
-    : { company: 'Company / Airbnb', defaultOD: 'Anwar-OD', custom: [], employees: [] };
-
-  const companyAcc = data.company || 'Company / Airbnb';
-  const defaultOD = data.defaultOD || 'Anwar-OD';
-  const customReceivers = data.custom || [];
-  const staffReceivers = data.employees || [];
+  if (!sel && !secSel) return;
 
   let optionsHtml = '';
-  optionsHtml += '<optgroup label="🌐 Online / Airbnb Channel">';
-  optionsHtml += `<option value="${companyAcc}">🌐 ${companyAcc} (Online Airbnb Payouts)</option>`;
-  optionsHtml += '</optgroup>';
-
-  optionsHtml += '<optgroup label="🏦 Default Account">';
-  optionsHtml += `<option value="${defaultOD}">🏦 ${defaultOD} (Default Cash / UPI)</option>`;
-  optionsHtml += '</optgroup>';
-
-  if (customReceivers.length > 0) {
-    optionsHtml += '<optgroup label="👥 Other Receivers (Caretakers / Partners)">';
-    customReceivers.forEach(n => {
-      optionsHtml += `<option value="${escapeHtml(n)}">👤 ${escapeHtml(n)}</option>`;
-    });
-    optionsHtml += '</optgroup>';
+  if (typeof loadReceiveByHolders === 'function') {
+    const data = await loadReceiveByHolders();
+    const allReceivers = [...(data.owners || []), ...(data.manager || []), ...(data.employees || [])];
+    const unique = [...new Set(allReceivers)];
+    optionsHtml = '<option value="">-- Select Team Member --</option>' +
+      unique.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
+  } else {
+    optionsHtml = `
+      <option value="">-- Select Team Member --</option>
+      <option value="Shahenshah">👑 Shahenshah (Owner)</option>
+      <option value="Firoz">👑 Firoz (Owner)</option>
+      <option value="Manager">👔 Manager</option>
+      <option value="Caretaker">🧹 Caretaker</option>
+    `;
   }
-
-  if (staffReceivers.length > 0) {
-    optionsHtml += '<optgroup label="🧑‍💼 Staff Members">';
-    staffReceivers.forEach(n => {
-      if (!customReceivers.includes(n)) {
-        optionsHtml += `<option value="${escapeHtml(n)}">🧑‍💼 ${escapeHtml(n)}</option>`;
-      }
-    });
-    optionsHtml += '</optgroup>';
-  }
-
-  if (advSel) {
-    const cur = advSel.value;
-    advSel.innerHTML = optionsHtml;
-    if (cur) advSel.value = cur;
-    else advSel.value = defaultOD;
-  }
-  if (secSel) {
-    const cur = secSel.value;
-    secSel.innerHTML = optionsHtml;
-    if (cur) secSel.value = cur;
-    else secSel.value = defaultOD;
-  }
+  if (sel) sel.innerHTML = optionsHtml;
+  if (secSel) secSel.innerHTML = optionsHtml;
 };
 
 window.setSecurityDepositChoice = function(isYes) {
@@ -3753,22 +3944,6 @@ window.saveSmartBooking = async function() {
 
     const payStatus = isOnline ? 'Paid' : (adv >= tot && tot > 0 ? 'Paid' : (adv > 0 ? 'Partial' : 'Unpaid'));
 
-    const rawPetCount = parseInt(document.getElementById('petCount')?.value) || 0;
-    let smartNotes = document.getElementById('bkNotes')?.value?.trim() || '';
-    const altPh = document.getElementById('guestAltPhone')?.value?.trim();
-    if (altPh) {
-      smartNotes = smartNotes ? `${smartNotes} | [ALT_PHONE: ${altPh}]` : `[ALT_PHONE: ${altPh}]`;
-    }
-    if (rawPetCount > 0) {
-      smartNotes = smartNotes ? `${smartNotes} | [PETS: ${rawPetCount}]` : `[PETS: ${rawPetCount}]`;
-    }
-
-    const idTypeVal = document.getElementById('idType')?.value || 'Aadhar';
-    const idNoVal = document.getElementById('idNo')?.value?.trim();
-    if (idNoVal) {
-      smartNotes = smartNotes ? `${smartNotes} | [ID: ${idTypeVal} - ${idNoVal}]` : `[ID: ${idTypeVal} - ${idNoVal}]`;
-    }
-
     // Security Deposit details
     const hasSec = document.getElementById('hasSecurityDepositVal')?.value === 'yes';
     let secAmt = 0;
@@ -3778,6 +3953,12 @@ window.saveSmartBooking = async function() {
       secAmt = parseFloat(document.getElementById('secAmount')?.value) || 0;
       secMode = document.getElementById('secMode')?.value || 'UPI';
       secReceivedBy = document.getElementById('secReceivedBy')?.value || '';
+    }
+
+    let smartNotes = document.getElementById('bkNotes')?.value?.trim() || '';
+    const altPh = document.getElementById('guestAltPhone')?.value?.trim();
+    if (altPh) {
+      smartNotes = smartNotes ? `${smartNotes} | [ALT_PHONE: ${altPh}]` : `[ALT_PHONE: ${altPh}]`;
     }
 
     if (isReview) {
@@ -3795,15 +3976,7 @@ window.saveSmartBooking = async function() {
       smartNotes = smartNotes ? `${smartNotes} | [SECURITY_DEPOSIT:${JSON.stringify(secJson)}]` : `[SECURITY_DEPOSIT:${JSON.stringify(secJson)}]`;
     }
 
-    const approvalObj = (typeof approvalMeta === 'function') ? approvalMeta() : {
-      created_by: SESSION.userId,
-      verification_status: (window.isMasterUser && window.isMasterUser()) ? 'verified' : 'pending',
-      verified_by: (window.isMasterUser && window.isMasterUser()) ? SESSION.userId : null,
-      verified_at: (window.isMasterUser && window.isMasterUser()) ? new Date().toISOString() : null
-    };
-
     const insertObj = {
-      ...approvalObj,
       booking_id: bkId,
       guest_name: gn,
       phone: ph || null,
@@ -3812,6 +3985,7 @@ window.saveSmartBooking = async function() {
       check_out: co,
       check_in_time: document.getElementById('checkInTime')?.value || '14:00',
       check_out_time: document.getElementById('checkOutTime')?.value || '11:00',
+      checkout_confirmed: checkoutConfirmed,
       guests: parseInt(document.getElementById('guests')?.value) || 2,
       booking_mode: isOnline ? 'Online-Airbnb' : 'Offline',
       airbnb_confirmation_code: airbnbCode,
@@ -3819,6 +3993,12 @@ window.saveSmartBooking = async function() {
       total_amount: tot,
       per_day_rate: perDayRate,
       payment_status: payStatus,
+      id_proof_type: document.getElementById('idType')?.value || 'Aadhar',
+      id_proof_no: document.getElementById('idNo')?.value?.trim() || null,
+      id_proof_photo_path: photos.firstPath,
+      id_proof_photo_paths: photos.allPaths,
+      id_proof_front_paths: photos.frontPaths,
+      id_proof_back_paths: photos.backPaths,
       has_vehicle: !!(document.getElementById('vehicleNumber')?.value?.trim()),
       vehicle_name: document.getElementById('vehicleName')?.value?.trim() || null,
       vehicle_number: document.getElementById('vehicleNumber')?.value?.trim() || null,
@@ -3829,27 +4009,53 @@ window.saveSmartBooking = async function() {
       booked_by: window.getCurrentUserAuditName ? window.getCurrentUserAuditName() : (SESSION.displayName || SESSION.role || 'Staff')
     };
 
-    const res = window.safeDbInsert ? await window.safeDbInsert('guest_register', insertObj) : await sb.from('guest_register').insert(insertObj);
-    const insErr = res?.error;
+    const { error: insErr } = window.safeDbInsert ? await window.safeDbInsert('guest_register', insertObj) : await sb.from('guest_register').insert(insertObj);
     if (insErr) throw insErr;
+
+    // 📋 Audit log for Developer
+    if (window.UserActionAudit && typeof window.UserActionAudit.recordAction === 'function') {
+      window.UserActionAudit.recordAction('booking_add', {
+        bookingId: bkId,
+        guestName: insertObj.guest_name,
+        roomId: insertObj.room_id,
+        checkIn: insertObj.check_in,
+        checkOut: insertObj.check_out,
+        totalAmount: insertObj.total_amount,
+        paymentStatus: insertObj.payment_status,
+        bookingMode: insertObj.booking_mode || 'Direct'
+      });
+    }
 
     // Record payment if advance > 0
     if (adv > 0) {
       const payObj = {
         booking_id: bkId,
         amount: adv,
-        payment_date: new Date().toISOString().slice(0, 10),
         payment_mode: advMode,
-        payment_method: advMode,
-        payment_type: 'Advance',
-        notes: receivedBy ? `Advance booking deposit (Received by: ${receivedBy})` : 'Advance booking deposit',
-        recorded_by: SESSION?.displayName || SESSION?.role || 'Staff',
-        verification_status: approvalObj.verification_status || 'verified'
+        payment_date: ci,
+        paid_at: new Date().toISOString(),
+        received_by: receivedBy,
+        handover_status: advMode === 'Cash' ? 'in_hand' : 'handed_over',
+        notes: 'Advance booking deposit',
+        created_by: SESSION.userId || null
       };
       if (window.safeDbInsert) {
         await window.safeDbInsert('payment_history', payObj);
       } else {
         await sb.from('payment_history').insert(payObj);
+      }
+
+      if (window.UserActionAudit && typeof window.UserActionAudit.recordAction === 'function') {
+        window.UserActionAudit.recordAction('payment_add', {
+          bookingId: bkId,
+          guestName: insertObj.guest_name,
+          roomId: insertObj.room_id,
+          amount: adv,
+          mode: advMode,
+          receivedBy: receivedBy,
+          paymentDate: ci,
+          notes: 'Advance booking deposit'
+        });
       }
     }
 
@@ -3872,23 +4078,6 @@ window.saveSmartBooking = async function() {
         advance: adv,
         payment_status: insertObj.payment_status
       };
-
-      // 🔔 Instant Notification & Harmonic Audio Alert
-      if (window.triggerNotification?.newBooking) {
-        window.triggerNotification.newBooking(bkPayload);
-      }
-      if (adv > 0 && window.triggerNotification?.paymentReceived) {
-        window.triggerNotification.paymentReceived({
-          amount: adv,
-          mode: advMode,
-          guest_name: insertObj.guest_name,
-          room_name: roomText,
-          received_by: receivedBy || (SESSION?.displayName || 'Staff'),
-          booking_id: bkId,
-          notes: 'Advance booking deposit'
-        });
-      }
-
       if (typeof window.triggerGuestBookingPass === 'function') {
         window.triggerGuestBookingPass(bkPayload).catch(err => console.warn('Guest booking pass error:', err));
       }
@@ -3898,7 +4087,7 @@ window.saveSmartBooking = async function() {
       if (typeof window.triggerInvestorBookingAlert === 'function') {
         window.triggerInvestorBookingAlert(bkPayload).catch(err => console.warn('Investor booking alert error:', err));
       }
-    } catch(e) { console.warn('Notification/WhatsApp trigger error in smart bookings:', e); }
+    } catch(e) { console.warn('WhatsApp trigger error in smart bookings:', e); }
 
     if (window.fsn?.toast) {
       fsn.toast('🎉 Booking Saved Successfully!');
@@ -4214,11 +4403,15 @@ window.saveMultiSmartBooking = async function() {
         check_out: co,
         check_in_time: checkInTime,
         check_out_time: checkOutTime,
+        checkout_confirmed: 'yes',
         guests: r.guests,
         booking_mode: 'Offline',
         is_review_booking: isReview,
         total_amount: r.total_amount,
         payment_status: payStatus,
+        stay_group_id: stayGroupId,
+        id_proof_type: idType,
+        id_proof_no: idNo,
         has_vehicle: !!vehicleNumber,
         vehicle_name: vehicleName,
         vehicle_number: vehicleNumber,
@@ -4244,6 +4437,22 @@ window.saveMultiSmartBooking = async function() {
     }
     if (insErr) throw insErr;
 
+    // 📋 Audit log for Developer (Multi-Booking)
+    if (window.UserActionAudit && typeof window.UserActionAudit.recordAction === 'function') {
+      roomInserts.forEach(r => {
+        window.UserActionAudit.recordAction('booking_add', {
+          bookingId: r.booking_id,
+          guestName: r.guest_name,
+          roomId: r.room_id,
+          checkIn: r.check_in,
+          checkOut: r.check_out,
+          totalAmount: r.total_amount,
+          paymentStatus: r.payment_status,
+          bookingMode: r.booking_mode || 'Direct'
+        });
+      });
+    }
+
     // Update flats status
     for (const r of roomItems) {
       try {
@@ -4260,8 +4469,8 @@ window.saveMultiSmartBooking = async function() {
     // Record advance in payment_history for all booked homestays
     if (totalAdvance > 0) {
       const bksToProcess = (createdBookings && createdBookings.length > 0) ? createdBookings : roomInserts;
-      const payDate = new Date().toISOString().slice(0, 10);
-      const handoverStatus = (advMode === 'Cash' && !['Anwar-OD'].includes(advReceivedBy)) ? 'in_hand' : 'handed_over';
+      const payDate = ci || new Date().toISOString().slice(0, 10);
+      const handoverStatus = (advMode === 'Cash' && !['Anwar', 'Anwar-OD'].includes(advReceivedBy)) ? 'in_hand' : 'handed_over';
       const meta = typeof approvalMeta === 'function' ? approvalMeta() : {};
 
       for (const cbk of bksToProcess) {
@@ -4271,13 +4480,14 @@ window.saveMultiSmartBooking = async function() {
           const payPayload = {
             booking_id: cbk.booking_id,
             amount: roomAdv,
-            payment_date: payDate,
             payment_mode: advMode,
-            payment_method: advMode,
-            payment_type: 'Advance',
-            notes: `Advance for ${roomObj?.room_name || cbk.room_id} (Group: ${stayGroupId}${advReceivedBy ? ` · Received by: ${advReceivedBy}` : ''})`,
-            recorded_by: SESSION?.displayName || SESSION?.role || 'Staff',
-            verification_status: meta?.verification_status || 'verified'
+            received_by: advReceivedBy,
+            payment_date: payDate,
+            paid_at: new Date().toISOString(),
+            handover_status: handoverStatus,
+            notes: `Advance for ${roomObj?.room_name || cbk.room_id} (Group: ${stayGroupId})`,
+            created_by: SESSION?.userId || null,
+            ...meta
           };
 
           const pRes = window.safeDbInsert ? await window.safeDbInsert('payment_history', payPayload) : await sb.from('payment_history').insert(payPayload);
@@ -4294,6 +4504,19 @@ window.saveMultiSmartBooking = async function() {
 
           if (typeof recalcPaymentStatus === 'function') {
             await recalcPaymentStatus(cbk.booking_id);
+          }
+
+          if (window.UserActionAudit && typeof window.UserActionAudit.recordAction === 'function') {
+            window.UserActionAudit.recordAction('payment_add', {
+              bookingId: cbk.booking_id,
+              guestName: guestName,
+              roomId: cbk.room_id,
+              amount: roomAdv,
+              mode: advMode,
+              receivedBy: advReceivedBy,
+              paymentDate: payDate,
+              notes: payPayload.notes
+            });
           }
         }
       }
@@ -4516,7 +4739,7 @@ window.openLateCheckoutModal = async function(bookingId) {
 
       <div class="form-group" style="margin-bottom:14px;">
         <label style="font-weight:700;font-size:13px;display:block;margin-bottom:4px;">Reason / Notes for Housekeeping</label>
-        <input id="lateCoNotes" type="text" placeholder="e.g. Evening flight at 7 PM / Approved by Management" value="Late checkout approved till 04:30 PM" style="font-size:13px;width:100%;padding:9px 10px;border-radius:8px;border:1.5px solid #CBD5E1;" />
+        <input id="lateCoNotes" type="text" placeholder="e.g. Evening flight at 7 PM / Approved by Praveen" value="Late checkout approved till 04:30 PM" style="font-size:13px;width:100%;padding:9px 10px;border-radius:8px;border:1.5px solid #CBD5E1;" />
       </div>
 
       <div style="background:#FFFBEB;border:1px solid #FDE68A;padding:10px 12px;border-radius:8px;margin-bottom:16px;font-size:12px;color:#92400E;display:flex;align-items:flex-start;gap:6px;">
