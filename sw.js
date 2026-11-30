@@ -1,5 +1,5 @@
-const CACHE_NAME = 'roost-live-v638';
-const RUNTIME_CACHE = 'roost-runtime-v638';
+const CACHE_NAME = 'roost-live-v639';
+const RUNTIME_CACHE = 'roost-runtime-v639';
 
 const CORE_ASSETS = [
   './',
@@ -20,6 +20,7 @@ const CORE_ASSETS = [
   './js/user-audit.js',
   './js/airbnb-audit-data.js',
   './js/dashboard.js',
+  './js/daily-report.js',
   './js/calendar.js',
   './js/bookings.js',
   './js/smart-bookings.js',
