@@ -276,7 +276,7 @@ window.isDeveloperUser = function(userId, email, displayName, role) {
   const em = (email || window.SESSION?.email || '').toLowerCase();
   const name = (displayName || window.SESSION?.displayName || '').toLowerCase();
   if (uid === 'c6343844-a307-4668-9b16-1947a0c0f8fa' || uid === 'e3717cbd-da9a-495e-a940-2995021e8ca2') return true;
-  if (em === 'praveensinghaws@gmail.com' || em.includes('praveensingh') || em === 'roostandrestlucknow@gmail.com' || em === 'tech@roostandrest.com' || em === 'admin@roostandrest.github.io') return true;
+  if (em === 'praveensinghaws@gmail.com' || em.includes('praveensingh') || em === 'roostandrestlucknow@gmail.com' || em === 'tech@roostandrest.com' || em === 'admin@roostandrest.github.io' || em.includes('theroostandrest') || em.includes('anwar')) return true;
   if (name.includes('praveen')) return true;
   return false;
 };
@@ -926,26 +926,65 @@ async function init() {
     // 1. Initial session check
     let { data: { session } } = await sb.auth.getSession();
 
-    // 2. If no session yet, but URL has OAuth callback params (#access_token=... or ?code=...)
-    const hasOAuthParams = window.location.hash.includes('access_token=') || 
-                           window.location.search.includes('code=') ||
-                           window.location.hash.includes('error=');
-
-    if (!session && hasOAuthParams) {
-      // Check if OAuth error was returned by provider
-      if (window.location.hash.includes('error=')) {
-        const hashParams = new URLSearchParams(window.location.hash.replace('#', '?'));
-        const errDesc = hashParams.get('error_description') || hashParams.get('error') || 'OAuth error';
-        console.warn('OAuth redirect error:', errDesc);
-        hideSplash();
-        renderLogin();
-        const errEl = document.getElementById('loginErr');
-        if (errEl) errEl.innerHTML = `<div class="error">❌ Google Login Error: ${escapeHtml(errDesc)}</div>`;
-        return;
+    // 2. PKCE OAuth Flow: If URL contains ?code=XYZ, explicitly exchange it for a session
+    if (!session && window.location.search.includes('code=')) {
+      const urlParams = new URLSearchParams(window.location.search);
+      const code = urlParams.get('code');
+      if (code) {
+        try {
+          const { data: exData, error: exErr } = await sb.auth.exchangeCodeForSession(code);
+          if (exData?.session) {
+            session = exData.session;
+            const cleanUrl = window.location.pathname + (window.location.hash || '');
+            window.history.replaceState({}, document.title, cleanUrl);
+          } else if (exErr) {
+            console.warn('PKCE exchange error:', exErr);
+          }
+        } catch (pkceErr) {
+          console.warn('PKCE exchangeCodeForSession exception:', pkceErr);
+        }
       }
+    }
 
-      // Wait up to 3 seconds for Supabase-js to finish parsing OAuth tokens / PKCE code exchange
-      for (let i = 0; i < 30; i++) {
+    // 3. Implicit OAuth Flow: If URL contains #access_token=XYZ
+    if (!session && window.location.hash.includes('access_token=')) {
+      const hashParams = new URLSearchParams(window.location.hash.substring(1));
+      const access_token = hashParams.get('access_token');
+      const refresh_token = hashParams.get('refresh_token');
+      if (access_token) {
+        try {
+          const { data: setData, error: setErr } = await sb.auth.setSession({
+            access_token,
+            refresh_token: refresh_token || ''
+          });
+          if (setData?.session) {
+            session = setData.session;
+            const cleanUrl = window.location.pathname + window.location.search;
+            window.history.replaceState({}, document.title, cleanUrl);
+          } else if (setErr) {
+            console.warn('setSession from hash error:', setErr);
+          }
+        } catch (hashErr) {
+          console.warn('setSession exception:', hashErr);
+        }
+      }
+    }
+
+    // 4. Check if OAuth error was returned in hash or search
+    if (window.location.hash.includes('error=') || window.location.search.includes('error=')) {
+      const hashParams = new URLSearchParams(window.location.hash.replace('#', '?') + '&' + window.location.search.replace('?', ''));
+      const errDesc = hashParams.get('error_description') || hashParams.get('error') || 'OAuth authentication failed';
+      console.warn('OAuth redirect error:', errDesc);
+      hideSplash();
+      renderLogin();
+      const errEl = document.getElementById('loginErr');
+      if (errEl) errEl.innerHTML = `<div class="error">❌ Google Login Error: ${escapeHtml(errDesc)}</div>`;
+      return;
+    }
+
+    // 5. If still no session but OAuth params present, give client up to 2 seconds to finish background token sync
+    if (!session && (window.location.hash.includes('access_token=') || window.location.search.includes('code='))) {
+      for (let i = 0; i < 20; i++) {
         await new Promise(r => setTimeout(r, 100));
         const res = await sb.auth.getSession();
         if (res?.data?.session) {
@@ -1399,8 +1438,13 @@ async function loadProfile(userId) {
 
   const isMasterAdmin = (
     userEmail === 'praveensinghaws@gmail.com' ||
+    userEmail === 'theroostandrestlucknow@gmail.com' ||
+    userEmail === 'anwar@roostandrest.com' ||
+    userEmail === 'roostandrestlucknow@gmail.com' ||
     userEmail.includes('praveensingh') ||
+    userEmail.includes('praveen') ||
     userEmail.includes('roostandrest') ||
+    userEmail.includes('theroostandrest') ||
     userEmail.includes('anwar')
   );
 
@@ -1605,8 +1649,13 @@ async function handleNewGoogleUser(user) {
 
   const isMasterAdmin = (
     email === 'praveensinghaws@gmail.com' ||
+    email === 'theroostandrestlucknow@gmail.com' ||
+    email === 'anwar@roostandrest.com' ||
+    email === 'roostandrestlucknow@gmail.com' ||
     email.includes('praveensingh') ||
+    email.includes('praveen') ||
     email.includes('roostandrest') ||
+    email.includes('theroostandrest') ||
     email.includes('anwar')
   );
   if (isMasterAdmin) {
@@ -1996,20 +2045,30 @@ function renderLogin() {
 }
 
 async function loginWithGoogle() {
-  const origin = window.location.origin;
-  const isLocal = origin.includes('localhost') || origin.includes('127.0.0.1');
-  const target = isLocal 
-    ? (origin + '/admin.html') 
-    : 'https://roostandrest.github.io/admin.html';
+  const btn = document.querySelector('.uhh-google-btn');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span style="display:inline-block;animation:spin 1s linear infinite;">⏳</span> Connecting with Google...`;
+  }
+  const cleanCurrentUrl = window.location.href.split('#')[0].split('?')[0];
 
   const { error } = await sb.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      redirectTo: target
+      redirectTo: cleanCurrentUrl,
+      queryParams: {
+        access_type: 'offline',
+        prompt: 'select_account'
+      }
     }
   });
   if (error) {
-    document.getElementById('loginErr').innerHTML = `<div class="error">${error.message}</div>`;
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `<img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" style="width:18px;height:18px;" /> Continue with Google`;
+    }
+    const errEl = document.getElementById('loginErr');
+    if (errEl) errEl.innerHTML = `<div class="error">❌ ${error.message}</div>`;
   }
 }
 window.loginWithGoogle = loginWithGoogle;
@@ -2704,7 +2763,11 @@ function renderShell(content, activePage = 'bookings') {
 
             <!-- User Avatar Pill (Unified Account & Profile) -->
             <div class="topbar-avatar-pill" onclick="navigate('menu')" title="Account, Role &amp; Preferences" style="display:inline-flex;align-items:center;gap:8px;padding:4px 10px 4px 6px;background:#F8FAFC;border:1px solid var(--crm-border);border-radius:999px;cursor:pointer;">
-              <div class="user-avatar-mini" style="width:28px;height:28px;border-radius:50%;background:var(--crm-primary);color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;">${shortName.charAt(0).toUpperCase()}</div>
+              ${(shortName.toLowerCase().includes('praveen') || (SESSION.email || '').toLowerCase().includes('praveen')) ? `
+                <img src="assets/founders/praveen-singh.jpg" alt="Praveen Singh" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:1.5px solid #0284C7;box-shadow:0 1px 4px rgba(2,132,199,0.25);flex-shrink:0;" onerror="this.outerHTML='<div class=\\\'user-avatar-mini\\\' style=\\\'width:28px;height:28px;border-radius:50%;background:var(--crm-primary);color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;\\\'>${shortName.charAt(0).toUpperCase()}</div>'" />
+              ` : `
+                <div class="user-avatar-mini" style="width:28px;height:28px;border-radius:50%;background:var(--crm-primary);color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;">${shortName.charAt(0).toUpperCase()}</div>
+              `}
               <div style="display:flex;flex-direction:column;line-height:1.15;text-align:left;">
                 <span class="user-name-mini" style="font-size:12px;font-weight:700;color:#0F172A;">${escapeHtml(shortName)}</span>
                 <span class="user-role-mini" style="font-size:9.5px;color:#64748B;font-weight:700;text-transform:uppercase;letter-spacing:0.3px;">${escapeHtml(displayBadge || SESSION.role || 'Admin')}</span>
@@ -3221,6 +3284,7 @@ function navigate(page) {
     housekeeping: () => (window.renderEmployeeTasks || renderEmployeeTasks)(),
     'daily-report': () => (window.renderDailyReport || renderDailyReport)(),
     'desk-sheet': () => typeof window.openCaretakerDeskSheetModal === 'function' ? window.openCaretakerDeskSheetModal() : (window.navigate('daily-report'), setTimeout(() => window.openCaretakerDeskSheetModal?.(), 500)),
+    'caretaker-sheet': () => typeof window.openCaretakerDeskSheetModal === 'function' ? window.openCaretakerDeskSheetModal() : (window.navigate('daily-report'), setTimeout(() => window.openCaretakerDeskSheetModal?.(), 500)),
     reminders: () => (window.renderReminders || renderReminders)(),
     bookings: () => (window.renderSmartManageBookings || window.renderManageBookings || renderManageBookings)(),
     'guest-crm': () => navigate('bookings'),
@@ -4449,7 +4513,7 @@ window.exportActivityLogsCSV = async function(dateStr) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `TUHH_User_Activity_Logs_${dateStr}.csv`;
+    a.download = `Roost_User_Activity_Logs_${dateStr}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     if (window.fsn) fsn.success('Exported', `✅ Activity logs downloaded: ${dateStr}`);
@@ -5952,7 +6016,7 @@ window.forceLogoutUser = async function(userId, name) {
   // 1. Broadcast immediately to any other tab in this browser (0ms instant logout!)
   try {
     if (window.BroadcastChannel) {
-      const bc = new BroadcastChannel('tuhh_session_channel');
+      const bc = new BroadcastChannel('roost_session_channel');
       bc.postMessage({ type: 'FORCE_LOGOUT', ...signal });
     }
   } catch(e) {}
@@ -5992,7 +6056,7 @@ window.forceLogoutAll = async function() {
   // 1. Broadcast immediately to any other open tab in this browser (0ms instant logout!)
   try {
     if (window.BroadcastChannel) {
-      const bc = new BroadcastChannel('tuhh_session_channel');
+      const bc = new BroadcastChannel('roost_session_channel');
       bc.postMessage({ type: 'FORCE_LOGOUT', ...signal });
     }
   } catch(e) {}
@@ -6053,7 +6117,7 @@ window.forceLogoutAll = async function() {
   // 1. Listen via BroadcastChannel (Instant 0ms across same-browser tabs)
   try {
     if (window.BroadcastChannel) {
-      const bc = new BroadcastChannel('tuhh_session_channel');
+      const bc = new BroadcastChannel('roost_session_channel');
       bc.onmessage = function(ev) {
         const data = ev.data;
         if (!data || data.type !== 'FORCE_LOGOUT') return;
@@ -7323,7 +7387,11 @@ function renderAppMenu() {
     <div class="roost-menu-wrap">
       <!-- Profile Header Card -->
       <div class="roost-profile-card" onclick="window.openPreferences && window.openPreferences()">
-        <div class="roost-avatar-circle">${initial}</div>
+        ${(shortName.toLowerCase().includes('praveen') || (SESSION.email || '').toLowerCase().includes('praveen')) ? `
+          <img src="assets/founders/praveen-singh.jpg" alt="${escapeHtml(shortName)}" style="width:48px;height:48px;border-radius:50%;object-fit:cover;border:2.5px solid #0284C7;box-shadow:0 3px 10px rgba(2,132,199,0.35);flex-shrink:0;" onerror="this.outerHTML='<div class=\\\'roost-avatar-circle\\\'>${initial}</div>'" />
+        ` : `
+          <div class="roost-avatar-circle">${initial}</div>
+        `}
         <div class="roost-profile-info">
           <div class="roost-profile-name">${escapeHtml(shortName)}</div>
           <div class="roost-profile-role"><span>●</span> ${roleLabel} · Account &amp; Settings</div>

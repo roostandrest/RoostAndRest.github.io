@@ -1,11 +1,25 @@
 /**
  * Calendar Module — Classic Airbnb-Style Month Grid
- * ROOST AND REST STAYS
+ * ROOST AND REST STAYS (Roost & Rest)
  */
 
 async function renderReports() {
   const currentKey = (window.SESSION && SESSION.currentPage === 'calendar') ? 'calendar' : 'reports';
   renderShell(`<div class="loading">📅 Loading calendar...</div>`, currentKey);
+
+  // Background Auto-Sync iCal from Airbnb & OTAs (debounced 3 mins)
+  if (window.ICAL_SYNC && typeof window.ICAL_SYNC.syncAll === 'function') {
+    const lastSync = window._lastCalAutoSync || 0;
+    if (Date.now() - lastSync > 3 * 60 * 1000) {
+      window._lastCalAutoSync = Date.now();
+      window.ICAL_SYNC.syncAll().then(res => {
+        if (res && res.created > 0) {
+          console.log('[Calendar AutoSync] Created new items, re-rendering:', res.created);
+          if (typeof window.renderReports === 'function') window.renderReports();
+        }
+      }).catch(console.warn);
+    }
+  }
 
   let roomsData = [];
   try {
@@ -20,20 +34,19 @@ async function renderReports() {
     console.warn('Rooms query fallback:', e);
   }
 
-  // Fallback to cached or UHHS_PROPERTIES if query ever fails
+  // Fallback to cached or ROOST_PROPERTIES if query ever fails
   if (!roomsData || roomsData.length === 0) {
     if (window._allRoomsCache && window._allRoomsCache.length > 0) {
       roomsData = window._allRoomsCache;
-    } else if (window.UHHS_PROPERTIES && window.UHHS_PROPERTIES.length > 0) {
+    } else if (window.ROOST_PROPERTIES && window.ROOST_PROPERTIES.length > 0) {
       const UNIT_TO_ROOM = {
-        '101': 'RST-101', '102': 'RST-102', '103': 'RST-103', '104': 'RST-104',
-        '105': 'RST-105', '106': 'RST-106', '107': 'RST-107', '108': 'RST-108',
-        '109': 'RST-109', '110': 'RST-110', '111': 'RST-111', '112': 'RST-112',
-        '113': 'RST-113', '114': 'RST-114', '115': 'RST-115', '116': 'RST-116',
-        '117': 'RST-117', '118': 'RST-118'
+        '101': 'VIL-108', '102': 'VIL-105', '103': 'VIL-106', '104': 'LUL-402',
+        '105': 'GOM-302', '106': 'GOM-301', '107': 'GOM-501', '108': 'GOM-102',
+        '109': 'GOM-401', '110': 'VIL-101', '111': 'GOM-202', '112': 'VIL-103',
+        '114': 'VIL-102', '115': 'GOM-201', '116': 'VIL-107', '117': 'GOM-101'
       };
-      roomsData = window.UHHS_PROPERTIES.map(p => ({
-        room_id: p.room_id || UNIT_TO_ROOM[p.unit_no] || ('Roost & Rest-' + p.unit_no),
+      roomsData = window.ROOST_PROPERTIES.map(p => ({
+        room_id: p.room_id || UNIT_TO_ROOM[p.unit_no] || ('ROOST-' + p.unit_no),
         unit_no: p.unit_no,
         nickname: p.nickname || p.property_name,
         property_name: p.property_name
@@ -41,14 +54,54 @@ async function renderReports() {
     }
   }
 
-  const bookings = await sb.from('guest_register')
-    .select('booking_id, room_id, check_in, check_out, check_in_time, check_out_time, guest_name, phone, booking_mode, total_amount, is_cancelled, verification_status, notes, has_vehicle, vehicle_name, vehicle_number, client_rating')
-    .neq('is_cancelled', true).neq('verification_status', 'rejected');
+  // 🚀 HIGH-CAPACITY RESILIENT PAGINATION: Supabase hard-caps single requests at 1,000 rows.
+  // When active bookings exceed 1,000, newer bookings were getting truncated and disappeared from the calendar.
+  let allActiveBookings = [];
+  let pageFrom = 0;
+  const pageChunkSize = 1000;
+  while (true) {
+    const { data: chunk, error: bErr } = await sb.from('guest_register')
+      .select('booking_id, room_id, check_in, check_out, check_in_time, check_out_time, guest_name, phone, booking_mode, total_amount, is_cancelled, verification_status, notes, has_vehicle, vehicle_name, vehicle_number, client_rating')
+      .neq('is_cancelled', true)
+      .neq('verification_status', 'rejected')
+      .order('check_in', { ascending: true })
+      .range(pageFrom, pageFrom + pageChunkSize - 1);
+
+    if (bErr || !chunk || !chunk.length) break;
+    allActiveBookings.push(...chunk);
+    if (chunk.length < pageChunkSize) break;
+    pageFrom += pageChunkSize;
+  }
+  const bookings = { data: allActiveBookings };
+
+  // 🏠 CARETAKER PROPERTY ENFORCEMENT: Filter rooms and bookings strictly to assigned properties
+  if (window.SESSION?.role === 'caretaker') {
+    if (!window._myAssignedRooms || !window._myAssignedRooms.length) {
+      if (typeof window.resolveCaretakerRooms === 'function') {
+        await window.resolveCaretakerRooms();
+      }
+    }
+    if (window._myAssignedRooms && window._myAssignedRooms.length) {
+      roomsData = (roomsData || []).filter(r => window._myAssignedRooms.includes(r.room_id));
+      if (bookings && bookings.data) {
+        bookings.data = bookings.data.filter(b => window._myAssignedRooms.includes(b.room_id));
+      }
+    }
+  }
 
   const LOCATION_ORDER = [
-    'RST-101', 'RST-102', 'RST-103', 'RST-104', 'RST-105', 'RST-106',
-    'RST-107', 'RST-108', 'RST-109', 'RST-110', 'RST-111', 'RST-112',
-    'RST-113', 'RST-114', 'RST-115', 'RST-116', 'RST-117', 'RST-118'
+    // 1. 10 properties Vikalp Khand (Chinhat 10 Flats)
+    'GOM-101', 'GOM-102', 'GOM-201', 'GOM-202', 'GOM-301', 'GOM-302', 'GOM-401', 'GOM-402', 'Flat 402', 'GOM-501', 'GOM-502',
+    // 2. 3 properties Vishesh Khand
+    'VIL-103', 'VIL-104', 'VIL-105',
+    // 3. Gomti Grand Villa
+    'VIL-101',
+    // 4. Whitehouse
+    'VIL-102',
+    // 5. Celebrity Garden
+    'LUL-402',
+    // 6. Madhav Kunj (4 properties)
+    'VIL-107', 'VIL-106', 'VIL-108', 'LUL-101'
   ];
   if (Array.isArray(roomsData)) {
     roomsData.sort((a, b) => {
@@ -95,24 +148,58 @@ async function renderReports() {
   } catch(e) {}
 
   const isReviewedBooking = (b) => {
-    return false; // Disabled: Clean calendar display without star clutter on online bookings
+    if (!b) return false;
+    const bSrc = (typeof window.getBookingSource === 'function') ? window.getBookingSource(b) : null;
+    const isOnlineAirbnb = bSrc ? (bSrc.type === 'airbnb') : (b.booking_mode === 'Online-Airbnb' || !!b.airbnb_confirmation_code);
+    if (!isOnlineAirbnb) return false;
+    if (Number(b.client_rating || 0) >= 4) return true;
+    if (reviewFollowupsMap[b.booking_id] && reviewFollowupsMap[b.booking_id].status === 'review_received') return true;
+    return false;
   };
 
   const reviewCount = realMb.filter(isReviewedBooking).length;
+
+  // Helper to map aliases (FLAT101, 101, GOM101) to canonical room_id
+  function getCanonicalRoomId(rid) {
+    if (!rid) return '';
+    const clean = String(rid).replace(/[\s\-_]/g, '').toUpperCase();
+    for (const r of displayRooms) {
+      const rClean = String(r.room_id || '').replace(/[\s\-_]/g, '').toUpperCase();
+      const uClean = String(r.unit_no || '').replace(/[\s\-_]/g, '').toUpperCase();
+      if (clean === rClean || (uClean && clean === uClean)) {
+        return r.room_id;
+      }
+    }
+    if (clean.endsWith('101') && !clean.startsWith('VIL') && !clean.startsWith('LUL')) return 'GOM-101';
+    if (clean.endsWith('102') && !clean.startsWith('VIL')) return 'GOM-102';
+    if (clean.endsWith('201')) return 'GOM-201';
+    if (clean.endsWith('202')) return 'GOM-202';
+    if (clean.endsWith('301')) return 'GOM-301';
+    if (clean.endsWith('302')) return 'GOM-302';
+    if (clean.endsWith('401')) return 'GOM-401';
+    if (clean.endsWith('402')) {
+      const f402 = displayRooms.find(r => r.room_id === 'Flat 402' || r.room_id === 'GOM-402');
+      return f402 ? f402.room_id : 'Flat 402';
+    }
+    if (clean.endsWith('501')) return 'GOM-501';
+    if (clean.endsWith('502')) return 'GOM-502';
+    return rid;
+  }
 
   // Occupancy for filtered rooms
   const bMap = {};
   allBks.forEach(b => {
     if (!b.check_in || !b.check_out || !b.room_id) return;
+    const canRid = getCanonicalRoomId(b.room_id);
     if (b.check_in === b.check_out) {
       // Same-day / Day-use booking (0 nights / 1 day)
-      const _bkey = `${b.room_id}_${b.check_in}`;
+      const _bkey = `${canRid}_${b.check_in}`;
       if (!bMap[_bkey]) bMap[_bkey] = [];
       bMap[_bkey].push(b);
     } else {
       let c = b.check_in;
       while (c < b.check_out) {
-        const _bkey = `${b.room_id}_${c}`;
+        const _bkey = `${canRid}_${c}`;
         if (!bMap[_bkey]) bMap[_bkey] = [];
         bMap[_bkey].push(b);
         c = dateAdd(c, 1);
@@ -120,15 +207,26 @@ async function renderReports() {
     }
   });
 
-  // Prioritize real guest bookings over placeholder blocked slots
+  // Prioritize real guest bookings over placeholder blocked slots & deduplicate
   Object.keys(bMap).forEach(k => {
-    bMap[k].sort((a, b) => {
-      const aBlocked = isBkBlocked(a);
-      const bBlocked = isBkBlocked(b);
-      if (aBlocked && !bBlocked) return 1;
-      if (!aBlocked && bBlocked) return -1;
-      return 0;
-    });
+    const list = bMap[k];
+    const realBks = list.filter(x => !isBkBlocked(x));
+    if (realBks.length > 0) {
+      // Real bookings always supersede dummy blocks on that cell
+      bMap[k] = realBks;
+    } else {
+      // Deduplicate dummy blocked slots so multiple iCal syncs don't stack duplicates
+      const uniqueBlks = [];
+      const seenIds = new Set();
+      list.forEach(blk => {
+        const idKey = blk.booking_id || `${blk.check_in}_${blk.check_out}`;
+        if (!seenIds.has(idKey)) {
+          seenIds.add(idKey);
+          uniqueBlks.push(blk);
+        }
+      });
+      bMap[k] = uniqueBlks.slice(0, 1);
+    }
   });
 
   const totalRoomNights = displayRooms.length * dim;
@@ -143,16 +241,21 @@ async function renderReports() {
 
   // ─── Property selector (Grouped strictly location-wise) ───
   const CAL_LOCATION_GROUPS = [
-    { label: '📍 All 18 Roost & Rest Properties', ids: LOCATION_ORDER },
-    { label: '📍 Gomti Nagar & City Centre', ids: ['RST-101', 'RST-102', 'RST-106', 'RST-108', 'RST-112', 'RST-118'] },
-    { label: '📍 Shaheed Path & LuLu Mall', ids: ['RST-104', 'RST-105'] },
-    { label: '📍 Amity University Campus', ids: ['RST-106', 'RST-109'] },
-    { label: '📍 Villas & Luxury Stays', ids: ['RST-103', 'RST-111', 'RST-118'] }
+    { label: '📍 Vikalp Khand (10 Properties)', ids: ['GOM-101', 'GOM-102', 'GOM-201', 'GOM-202', 'GOM-301', 'GOM-302', 'GOM-401', 'GOM-402', 'Flat 402', 'GOM-501', 'GOM-502'] },
+    { label: '📍 Vishesh Khand (3 Properties)', ids: ['VIL-103', 'VIL-104', 'VIL-105'] },
+    { label: '📍 Gomti Grand Villa', ids: ['VIL-101'] },
+    { label: '📍 Whitehouse', ids: ['VIL-102'] },
+    { label: '📍 Celebrity Garden', ids: ['LUL-402'] },
+    { label: '📍 Madhav Kunj (4 Properties)', ids: ['VIL-107', 'VIL-106', 'VIL-108', 'LUL-101'] }
   ];
 
-  let propOptions = '<option value="all">🏘️ All Properties (' + allRooms.length + ')</option>';
+  const allLabel = (window.SESSION?.role === 'caretaker') ? '🏘️ My Assigned Properties (' + allRooms.length + ')' : '🏘️ All Properties (' + allRooms.length + ')';
+  let propOptions = '<option value="all">' + allLabel + '</option>';
   CAL_LOCATION_GROUPS.forEach(grp => {
-    const grpRooms = allRooms.filter(r => grp.ids.includes(r.room_id));
+    let grpRooms = allRooms.filter(r => grp.ids.includes(r.room_id));
+    if (window.SESSION?.role === 'caretaker' && window._myAssignedRooms?.length) {
+      grpRooms = grpRooms.filter(r => window._myAssignedRooms.includes(r.room_id));
+    }
     if (grpRooms.length > 0) {
       propOptions += `<optgroup label="${grp.label}">`;
       grpRooms.forEach(r => {
@@ -209,7 +312,7 @@ async function renderReports() {
       ? window.getRoostPropertyCover(r)
       : (r.cover_image || (window.ROOST_PROPERTY_IMAGES && (window.ROOST_PROPERTY_IMAGES[r.room_id] || window.ROOST_PROPERTY_IMAGES[r.unit_no])) || '');
     if (photo && !photo.includes('logo')) {
-      return `<img src="${photo}" alt="${escapeHtml(r.nickname || r.room_id)}" class="hh-prop-thumb" style="width:36px;height:36px;border-radius:8px;object-fit:cover;border:1px solid #E2E8F0;" onerror="this.onerror=null;this.src='assets/logo.svg';">`;
+      return `<img src="${photo}" alt="${escapeHtml(r.nickname || r.room_id)}" class="hh-prop-thumb" onerror="this.onerror=null;this.src='assets/logo.svg';">`;
     }
     return `<div class="hh-prop-thumb" style="width:36px;height:36px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#B45309,#78350F);color:#fff;font-weight:800;font-size:12px;border-radius:8px;">${escapeHtml(r.unit_no || 'RR')}</div>`;
   };
@@ -311,7 +414,7 @@ async function renderReports() {
         }
         .hh-timeline-row:hover .hh-prop-card {
           background: #F0F9FF !important;
-          border-left: 3px solid #92400E;
+          border-left: 3px solid #0284C7;
         }
         .hh-timeline-row:hover .hh-timeline-track {
           background: rgba(2, 132, 199, 0.02) !important;
@@ -335,7 +438,7 @@ async function renderReports() {
         <div class="hh-cal-toolbar">
           <div class="hh-cal-toolbar-left">
             <h1 class="hh-cal-title">
-              <span><i class="ti ti-calendar" style="color:#92400E;"></i></span>
+              <span><i class="ti ti-calendar" style="color:#0284C7;"></i></span>
               <span>Unified Calendar</span>
             </h1>
             <div class="hh-cal-range-selector">
@@ -378,7 +481,7 @@ async function renderReports() {
         <!-- CHANNEL & PAYMENT STATUS LEGEND -->
         <div class="hh-cal-legend-bar">
           <span style="font-weight:800;color:#0F172A;font-size:11.5px;text-transform:uppercase;letter-spacing:0.4px;">Channels:</span>
-          <span class="hh-cal-legend-item"><span class="hh-legend-dot" style="background:#92400E;"></span> Direct / Offline</span>
+          <span class="hh-cal-legend-item"><span class="hh-legend-dot" style="background:#0284C7;"></span> Direct / Offline</span>
           <span class="hh-cal-legend-item"><span class="hh-legend-dot" style="background:#FF385C;"></span> Airbnb</span>
           ${bcomCount > 0 ? `<span class="hh-cal-legend-item"><span class="hh-legend-dot" style="background:#003580;"></span> Booking.com</span>` : ''}
           <span class="hh-cal-legend-item"><span class="hh-legend-dot" style="background:#475569;"></span> Blocked</span>
@@ -387,7 +490,7 @@ async function renderReports() {
           <span class="hh-cal-legend-item"><span class="hh-gantt-status-tag paid" style="font-size:10px;">✓ Paid</span> Full Balance Settled</span>
           <span class="hh-cal-legend-item"><span class="hh-gantt-status-tag due" style="font-size:10px;">⚠️ Due</span> Payment Outstanding</span>
           <span style="height:14px;width:1px;background:#CBD5E1;display:inline-block;margin:0 4px;"></span>
-          <span class="hh-cal-legend-item" style="color:#92400E;font-weight:700;"><i class="ti ti-hand-click"></i> Click empty date to book instantly</span>
+          <span class="hh-cal-legend-item" style="color:#0284C7;font-weight:700;"><i class="ti ti-hand-click"></i> Click empty date to book instantly</span>
         </div>
 
         <!-- KPI SUMMARY BAR -->
@@ -395,8 +498,8 @@ async function renderReports() {
           <div><span style="color:#64748B;">Properties:</span> <strong style="color:#0F172A;">${displayRooms.length}</strong></div>
           <div><span style="color:#64748B;">Total Bookings:</span> <strong style="color:#0F172A;">${realMb.length}</strong></div>
           <div><span style="color:#64748B;">Revenue:</span> <strong style="color:#10B981;">₹${(rev/1000).toFixed(0)}K</strong></div>
-          <div><span style="color:#64748B;">Occupancy:</span> <strong style="color:#92400E;">${occ}%</strong></div>
-          <div><span style="color:#64748B;">Direct:</span> <strong style="color:#92400E;">${offCount}</strong></div>
+          <div><span style="color:#64748B;">Occupancy:</span> <strong style="color:#0284C7;">${occ}%</strong></div>
+          <div><span style="color:#64748B;">Direct:</span> <strong style="color:#0284C7;">${offCount}</strong></div>
           <div><span style="color:#64748B;">Airbnb:</span> <strong style="color:#FF385C;">${onCount}</strong></div>
           ${bcomCount > 0 ? `<div><span style="color:#64748B;">Booking.com:</span> <strong style="color:#003580;">${bcomCount}</strong></div>` : ''}
         </div>
@@ -427,7 +530,7 @@ async function renderReports() {
                     <th class="hh-date-col-header ${isWeekend ? 'is-weekend' : ''} ${isToday ? 'is-today' : ''}" style="position:sticky;top:0;z-index:80;background:${thBg};width:${colWidth}px;min-width:${colWidth}px;max-width:${colWidth}px;">
                       <div class="hh-day-name">${dayShort}</div>
                       <div class="hh-day-num">${dayNum}</div>
-                      ${dayNum === 1 || idx === 0 ? `<div style="font-size:9.5px;font-weight:700;color:#92400E;text-transform:uppercase;">${monthShort}</div>` : ''}
+                      ${dayNum === 1 || idx === 0 ? `<div style="font-size:9.5px;font-weight:700;color:#0284C7;text-transform:uppercase;">${monthShort}</div>` : ''}
                       ${isToday ? `<div class="hh-today-pin-badge"><span>${dayNum}</span><small>Today</small></div>` : ''}
                     </th>
                   `;
@@ -448,6 +551,7 @@ async function renderReports() {
                   if (!isBkBlocked(b)) return true;
                   return !propRealBookings.some(rb => rb.check_in < b.check_out && rb.check_out > b.check_in);
                 });
+                // Sort so blocked slots render first and real guest bookings render on top
                 propBookings.sort((a, b) => (isBkBlocked(a) ? -1 : 1) - (isBkBlocked(b) ? -1 : 1));
 
                 return `
@@ -517,13 +621,8 @@ async function renderReports() {
                           const nights = Math.max(1, Math.round((new Date(b.check_out) - new Date(b.check_in)) / 86400000));
                           const totalAmt = b.total_amount || 0;
                           const paidAmt = pm[b.booking_id] || 0;
-                          const isOnline = (window.getBookingSource ? window.getBookingSource(b).type === 'airbnb' : (b.booking_mode === 'Online-Airbnb' || !!b.airbnb_confirmation_code));
-                          const isPaidStatus = String(b.payment_status || '').toLowerCase() === 'paid';
-                          let dueAmt = Math.max(0, totalAmt - paidAmt);
-                          if (isOnline && (isPaidStatus || paidAmt > 0 || totalAmt === 0)) {
-                            dueAmt = 0;
-                          }
-                          const isPaid = (dueAmt <= 0.99 || isPaidStatus);
+                          const dueAmt = Math.max(0, totalAmt - paidAmt);
+                          const isPaid = (dueAmt <= 0);
 
                           let payBadge = '';
                           if (isBlocked) {
@@ -635,20 +734,20 @@ async function renderReports() {
             <span>📆</span> ${mName} ${yr}
           </h1>
           <div class="sub" style="margin-top:2px;font-size:12px;color:#64748B;">
-            ${selRoom === 'all' ? 'All Properties (' + allRooms.length + ')' : allRooms.find(r => r.room_id === selRoom)?.nickname || selRoom} &bull; <strong style="color:#92400E;">${occ}% Occupancy</strong>
+            ${selRoom === 'all' ? 'All Properties (' + allRooms.length + ')' : allRooms.find(r => r.room_id === selRoom)?.nickname || selRoom} &bull; <strong style="color:#0284C7;">${occ}% Occupancy</strong>
           </div>
         </div>
 
         <!-- Single unified month navigation group -->
         <div style="display:inline-flex;align-items:center;background:#F1F5F9;border:1px solid #CBD5E1;border-radius:8px;padding:2px;flex-shrink:0;">
           <button type="button" class="btn-cal-nav" onclick="chMo(-1)" title="Previous Month" style="border:none;background:transparent;padding:6px 12px;font-size:13px;font-weight:800;color:#0F172A;cursor:pointer;border-radius:6px;">‹</button>
-          <button type="button" class="btn-cal-nav" onclick="calGoToday()" title="Current Month" style="border:none;background:#FFFFFF;padding:6px 14px;font-size:11.5px;font-weight:800;color:#92400E;cursor:pointer;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">Today</button>
+          <button type="button" class="btn-cal-nav" onclick="calGoToday()" title="Current Month" style="border:none;background:#FFFFFF;padding:6px 14px;font-size:11.5px;font-weight:800;color:#0284C7;cursor:pointer;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">Today</button>
           <button type="button" class="btn-cal-nav" onclick="chMo(1)" title="Next Month" style="border:none;background:transparent;padding:6px 12px;font-size:13px;font-weight:800;color:#0F172A;cursor:pointer;border-radius:6px;">›</button>
           <button type="button" class="btn-cal-nav" onclick="calTriggerManualSync(this)" title="Refresh live data &amp; sync Airbnb/OTA calendar" style="border:none;background:transparent;padding:6px 8px;font-size:12px;color:#475569;cursor:pointer;border-radius:6px;border-left:1px solid #E2E8F0;margin-left:2px;">🔄</button>
         </div>
       </div>
 
-      <!-- Row 2: View Switcher & Property Filter (Duplicate New Booking button removed) -->
+      <!-- Row 2: View Switcher & Property Filter -->
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
         <div class="hh-cal-toggle-group" style="margin:0;">
           <button type="button" class="hh-cal-toggle-btn" onclick="setCalViewMode('timeline')" title="Roost Multi-Property Gantt Timeline">
@@ -659,8 +758,8 @@ async function renderReports() {
           </button>
         </div>
 
-        <div>
-          <select onchange="window._calRoom = this.value; renderReports();" style="padding:6px 12px;border-radius:8px;border:1px solid #CBD5E1;background:#F8FAFC;font-size:12px;font-weight:700;color:#0F172A;cursor:pointer;">
+        <div style="flex:1 1 200px;min-width:180px;max-width:100%;">
+          <select onchange="window._calRoom = this.value; renderReports();" style="width:100%;padding:7px 12px;border-radius:10px;border:1.5px solid #CBD5E1;background:#FFFFFF;font-size:12px;font-weight:800;color:#0F172A;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,0.06);height:36px;">
             ${allRooms.length > 0 ? `<option value="all" ${selRoom==='all'?'selected':''}>🏘️ All Properties (${allRooms.length})</option>` : ''}
             ${allRooms.map(r => `<option value="${r.room_id}" ${selRoom===r.room_id?'selected':''}>${escapeHtml((r.unit_no ? r.unit_no + ' — ' : '') + (r.nickname || r.property_name || r.unit_no))}</option>`).join('')}
           </select>
@@ -668,20 +767,20 @@ async function renderReports() {
       </div>
 
       <!-- PLATFORMS / CHANNELS COLOR LEGEND -->
-      <div style="margin-top:12px;padding-top:10px;border-top:1px solid #E2E8F0;display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:11.5px;color:#475569;">
-        <span style="font-weight:800;color:#0F172A;text-transform:uppercase;letter-spacing:0.4px;font-size:11px;">Platforms:</span>
-        <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:3px;background:#92400E;display:inline-block;"></span> <strong>Direct / Offline</strong></span>
+      <div style="margin-top:10px;padding-top:10px;border-top:1px solid #E2E8F0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:11px;color:#475569;">
+        <span style="font-weight:800;color:#0F172A;text-transform:uppercase;letter-spacing:0.4px;font-size:10.5px;">Platforms:</span>
+        <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:3px;background:#0284C7;display:inline-block;"></span> <strong>Direct</strong></span>
         <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:3px;background:#FF385C;display:inline-block;"></span> <strong>Airbnb</strong></span>
         ${bcomCount > 0 ? `<span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:3px;background:#003580;display:inline-block;"></span> <strong>Booking.com</strong></span>` : ''}
         <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:3px;background:#475569;display:inline-block;"></span> <strong>Blocked</strong></span>
         <span style="height:14px;width:1px;background:#CBD5E1;display:inline-block;margin:0 2px;"></span>
-        <span style="display:inline-flex;align-items:center;gap:4px;"><span style="background:#D1FAE5;color:#065F46;border:1px solid #86EFAC;border-radius:4px;padding:1px 5px;font-size:9.5px;font-weight:800;">✓ Paid</span> Full Settled</span>
-        <span style="display:inline-flex;align-items:center;gap:4px;"><span style="background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;border-radius:4px;padding:1px 5px;font-size:9.5px;font-weight:800;">⚠️ Due</span> Outstanding</span>
+        <span style="display:inline-flex;align-items:center;gap:4px;"><span style="background:#D1FAE5;color:#065F46;border:1px solid #86EFAC;border-radius:4px;padding:1px 5px;font-size:9.5px;font-weight:800;">✓</span> Paid Full</span>
+        <span style="display:inline-flex;align-items:center;gap:4px;"><span style="background:#FEE2E2;color:#991B1B;border:1px solid #FECACA;border-radius:4px;padding:1px 5px;font-size:9.5px;font-weight:800;">!</span> Due</span>
       </div>
     </div>
 
     <!-- KPI STAT CARDS (Clean Single-Row Strip — Unwanted & 0 Items Removed) -->
-    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:10px;margin-bottom:14px;">
+    <div class="cal-kpi-strip" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:10px;margin-bottom:14px;">
       <div class="stat-card" style="border-left:4px solid #0F172A;border-radius:12px;padding:12px 14px;">
         <div class="stat-num" style="font-size:20px;font-weight:900;color:#0F172A;">${realMb.length}</div>
         <div class="stat-label" style="font-size:11px;font-weight:700;color:#64748B;text-transform:uppercase;">Bookings</div>
@@ -690,8 +789,8 @@ async function renderReports() {
         <div class="stat-num" style="font-size:20px;font-weight:900;color:#10B981;">₹${(rev/1000).toFixed(0)}K</div>
         <div class="stat-label" style="font-size:11px;font-weight:700;color:#64748B;text-transform:uppercase;">Revenue Paid</div>
       </div>
-      <div class="stat-card" style="border-left:4px solid #92400E;border-radius:12px;padding:12px 14px;">
-        <div class="stat-num" style="font-size:20px;font-weight:900;color:#92400E;">${offCount}</div>
+      <div class="stat-card" style="border-left:4px solid #0284C7;border-radius:12px;padding:12px 14px;">
+        <div class="stat-num" style="font-size:20px;font-weight:900;color:#0284C7;">${offCount}</div>
         <div class="stat-label" style="font-size:11px;font-weight:700;color:#64748B;text-transform:uppercase;">Direct Stays</div>
       </div>
       <div class="stat-card" style="border-left:4px solid #FF385C;border-radius:12px;padding:12px 14px;">
@@ -726,6 +825,8 @@ async function renderReports() {
 
   displayRooms.forEach(r => {
     let cellsHtml = '';
+    let prevGuestName = '';
+    let prevBookingId = '';
 
     // Day headers
     days.forEach(d => {
@@ -749,14 +850,8 @@ async function renderReports() {
       const isPast = ds < todayStr;
 
       if (bk) {
-        const isSameDay = bk.check_in === bk.check_out;
-        const isCheckIn = bk.check_in === ds;
-        const isCheckOut = isSameDay ? true : (dateAdd(ds, 1) === bk.check_out);
         const bSrc = (typeof window.getBookingSource === 'function') ? window.getBookingSource(bk) : null;
         const isBlocked = bSrc ? (bSrc.type === 'blocked') : isBkBlocked(bk);
-
-        // Airbnb = Red (#FF385C), Booking.com = Navy Blue (#003580), Direct = Green (#059669), Blocked = Slate (#475569)
-        const bg = bSrc ? bSrc.pillGradient : (isBlocked ? 'linear-gradient(135deg, #475569 0%, #334155 100%)' : '#FF385C');
 
         const rawName = bk.guest_name || (isBlocked ? 'Blocked' : 'Guest');
         let cleanGuestName = rawName
@@ -764,61 +859,74 @@ async function renderReports() {
           .replace(/^(Send|Message|Contact)\s+/i, '')
           .trim();
 
-        // If temporary channel placeholder like "🏨 Airbnb (HM...)" or "Airbnb (HM...)"
+        // If temporary channel placeholder like "🏨 Airbnb (HM...)"
         let isPlaceholder = false;
-        if (/^(?:🏨|🌐|🔵|\s)*(?:Airbnb|Booking\.com)/i.test(cleanGuestName)) {
+        if (/^(🏨|🌐|🔵)\s*(Airbnb|Booking\.com)/i.test(cleanGuestName)) {
           isPlaceholder = true;
           const codeMatch = cleanGuestName.match(/\(([A-Z0-9]+)\)/i) || (bk.airbnb_confirmation_code ? [null, bk.airbnb_confirmation_code] : null);
-          const cCode = codeMatch ? codeMatch[1] : (bk.airbnb_confirmation_code || '');
-          cleanGuestName = cCode ? (cCode.startsWith('HM') ? cCode : `HM${cCode}`) : 'Airbnb';
+          cleanGuestName = codeMatch ? codeMatch[1].slice(-4) : 'Airbnb';
         }
 
-        const guestInitial = isBlocked ? '🔒' : (isPlaceholder ? '🌐' : cleanGuestName.charAt(0).toUpperCase());
+        // Check if this is the same guest continuing from yesterday (extension stay or multi-night stay)
+        const isContinuingSameGuest = !isBlocked && (prevGuestName && cleanGuestName.toLowerCase() === prevGuestName.toLowerCase());
+
+        // Check if tomorrow continues with the same guest
+        const nextDs = dateAdd(ds, 1);
+        const nextBkArr = bMap[`${r.room_id}_${nextDs}`] || [];
+        const nextRealBks = nextBkArr.filter(x => !isBkBlocked(x));
+        const nextBk = nextRealBks.length > 0 ? nextRealBks[0] : nextBkArr[0];
+        let nextGuestName = '';
+        if (nextBk && !isBlocked) {
+          nextGuestName = (nextBk.guest_name || '').replace(/^🚫\s*/, '').replace(/^(Send|Message|Contact)\s+/i, '').trim().toLowerCase();
+        }
+        const isNextSameGuest = !isBlocked && nextBk && (nextGuestName === cleanGuestName.toLowerCase());
+
+        const isSameDay = bk.check_in === bk.check_out;
+        const isCheckIn = (bk.check_in === ds) && !isContinuingSameGuest;
+        const isCheckOut = isSameDay ? true : (!isNextSameGuest && (dateAdd(ds, 1) === bk.check_out || !nextBk));
+
+        // Airbnb = Red (#FF385C), Booking.com = Navy Blue (#003580), Direct = Green (#059669), Blocked = Slate (#475569)
+        const bg = bSrc ? bSrc.pillGradient : (isBlocked ? 'linear-gradient(135deg, #475569 0%, #334155 100%)' : '#FF385C');
+
+        const guestInitial = isBlocked ? '🔒' : (isPlaceholder ? '🏨' : cleanGuestName.charAt(0).toUpperCase());
         const nameParts = cleanGuestName.split(/\s+/);
-        let firstName = isBlocked ? 'Blocked' : (isPlaceholder ? cleanGuestName : (nameParts[0] || 'Guest'));
+        let firstName = isBlocked ? 'Blocked' : (nameParts[0] || 'Guest');
         if (/^(Send|Message|Contact)$/i.test(firstName) && nameParts.length > 1) {
           firstName = nameParts[1];
         }
-        if (firstName.length > 14) firstName = firstName.substring(0, 14);
+        if (firstName.length > 10) firstName = firstName.substring(0, 10);
 
         const hasReview = isReviewedBooking(bk);
         const currentNight = calcNights(bk.check_in, ds);
-        // Show guest name on ALL screen sizes (including mobile), especially on Check-in or recurring days
-        const showName = true;
         const showAvatar = (isCheckIn || isBlocked || isSameDay) && !isMobile;
 
         // Payment status check for non-blocked bookings
         const totalAmt = Number(bk.total_amount || 0);
         const paidAmt = Number(pm[bk.booking_id] || 0);
-        const isOnline = (window.getBookingSource ? window.getBookingSource(bk).type === 'airbnb' : (bk.booking_mode === 'Online-Airbnb' || !!bk.airbnb_confirmation_code));
-        const isPaidStatus = String(bk.payment_status || '').toLowerCase() === 'paid';
+        const dueAmt = Math.max(0, totalAmt - paidAmt);
+        const isPaidFull = !isBlocked && (totalAmt > 0 && dueAmt <= 0);
+        const isDue = !isBlocked && (dueAmt > 0);
 
-        let dueAmt = Math.max(0, totalAmt - paidAmt);
-        if (isOnline) {
-          // For online Airbnb bookings, guests have already paid the OTA platform in full.
-          // Any difference between gross total and net host payout is platform commission, NOT guest balance due!
-          if (isPaidStatus || paidAmt > 0 || totalAmt === 0) {
-            dueAmt = 0;
-          }
-        }
-        const isPaidFull = !isBlocked && (totalAmt > 0 || isOnline) && (dueAmt <= 0.99 || isPaidStatus);
-        const isDue = !isBlocked && !isOnline && (dueAmt > 0.99);
-
+        // Payment status badge: Show on EVERY booked date so pending balance and paid status are 100% transparent!
         let payTagHtml = '';
         if (!isBlocked) {
           if (isDue) {
-            const dueRound = Math.round(dueAmt);
-            const dueShort = dueRound >= 1000 ? `${(dueRound/1000).toFixed(dueRound % 1000 === 0 ? 0 : 1)}k` : dueRound;
-            payTagHtml = `<span class="cal-pay-tag due" title="⚠️ Unpaid: ₹${dueRound.toLocaleString('en-IN')} Due (Paid: ₹${paidAmt.toLocaleString('en-IN')} / Total: ₹${totalAmt.toLocaleString('en-IN')})">₹${dueShort}</span>`;
+            const dueShort = dueAmt >= 1000 ? `${(dueAmt/1000).toFixed(dueAmt % 1000 === 0 ? 0 : 1)}k` : Math.round(dueAmt);
+            payTagHtml = `<span class="cal-pay-tag due" title="⚠️ Pending Balance: ₹${Math.round(dueAmt).toLocaleString('en-IN')} Due (Paid: ₹${paidAmt.toLocaleString('en-IN')} / Total: ₹${totalAmt.toLocaleString('en-IN')})">₹${dueShort}</span>`;
           } else if (isPaidFull) {
-            payTagHtml = `<span class="cal-pay-tag paid" title="✓ Paid in Full (₹${(paidAmt || totalAmt).toLocaleString('en-IN')})">✓ Paid</span>`;
+            payTagHtml = `<span class="cal-pay-tag paid" title="✓ Paid in Full (₹${paidAmt.toLocaleString('en-IN')})">✓ Paid</span>`;
           }
         }
 
-        let borderRadius = '0';
-        if (isCheckIn && isCheckOut) borderRadius = '14px';
-        else if (isCheckIn) borderRadius = '14px 0 0 14px';
-        else if (isCheckOut) borderRadius = '0 14px 14px 0';
+        const dDay = new Date(yr, mo, d).getDay(); // 0 = Sun, 6 = Sat
+        const hasLeftRound = isCheckIn || isSameDay || dDay === 0;
+        const hasRightRound = isCheckOut || isSameDay || dDay === 6;
+
+        let borderRadius = '5px';
+        if (hasLeftRound && hasRightRound) borderRadius = '5px';
+        else if (hasLeftRound) borderRadius = '5px 2px 2px 5px';
+        else if (hasRightRound) borderRadius = '2px 5px 5px 2px';
+        else borderRadius = '2px';
 
         const overlapTitle = overlapCount > 1
           ? bkArr.map(x => x.guest_name || 'Guest').join(' + ')
@@ -826,32 +934,48 @@ async function renderReports() {
 
         const paymentTitle = isBlocked ? 'Blocked' : (isDue ? `⚠️ ₹${Math.round(dueAmt).toLocaleString('en-IN')} Due` : '✓ Paid in Full');
 
+        // Always show guest name on every booked day so the manager immediately knows who is in the flat
+        let pillInnerHtml = '';
+        if (isBlocked) {
+          pillInnerHtml = `<span class="cal-name">🔒 Block</span>`;
+        } else if (isSameDay) {
+          pillInnerHtml = `<span class="cal-name" title="Day Use: ${(bk.check_in_time||'09:30').slice(0,5)} to ${(bk.check_out_time||'16:30').slice(0,5)}">⚡ ${escapeHtml(firstName)}</span>`;
+        } else {
+          pillInnerHtml = `<span class="cal-name ${isCheckIn ? 'is-checkin' : ''}" title="${escapeHtml(cleanGuestName)}${hasReview ? ' • ⭐ 5-Star' : ''}">${escapeHtml(firstName)}${hasReview ? ' ⭐' : ''}</span>`;
+        }
+
         cellsHtml += `
-          <div class="cal-day booked ${isToday ? 'today' : ''} ${isBlocked ? 'is-blocked-day' : ''}" onclick="showBookingPopup('${r.room_id}','${ds}'${overlapCount <= 1 && bk && bk.booking_id ? `,'${bk.booking_id}'` : ''})" title="${overlapTitle} • ${paymentTitle}" style="position:relative;">
-            <div style="display:flex;align-items:center;justify-content:space-between;width:100%;padding:1px 3px 0;box-sizing:border-box;">
-              <div class="cal-date-num">${d}</div>
-              <div style="display:flex;align-items:center;gap:2px;margin-left:auto;">
-                ${overlapCount > 1 ? `<span style="background:#DC2626;color:#fff;border-radius:50%;min-width:14px;height:14px;padding:0 2px;display:inline-flex;align-items:center;justify-content:center;font-size:8.5px;font-weight:800;" title="${overlapCount} bookings on this date">${overlapCount}</span>` : ''}
+          <div class="cal-day booked ${isToday ? 'today' : ''} ${isBlocked ? 'is-blocked-day' : ''}" onclick="showBookingPopup('${r.room_id}','${ds}'${overlapCount <= 1 && bk && bk.booking_id ? `,'${bk.booking_id}'` : ''})" title="${overlapTitle} • ${paymentTitle}${hasReview ? ' • ⭐ 5-Star Review Verified' : ''}">
+            <div class="cal-day-top-bar">
+              <span class="cal-date-num">${d}</span>
+              <div class="cal-day-badges">
+                ${overlapCount > 1 ? `<span style="background:#DC2626;color:#fff;border-radius:50%;min-width:13px;height:13px;padding:0 2px;display:inline-flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;line-height:1;" title="${overlapCount} bookings on this date">${overlapCount}</span>` : ''}
+                ${hasReview && overlapCount <= 1 ? `<span style="font-size:9px;line-height:1;" title="⭐ 5-Star Review Verified!">⭐</span>` : ''}
                 ${payTagHtml}
               </div>
             </div>
-            <div class="cal-pill ${isBlocked ? 'blocked' : ''}" style="background:${bg};border-radius:${borderRadius};">
-              ${isSameDay ? `<span class="cal-avatar" style="background:rgba(255,255,255,0.25);color:#fff;">⚡</span>` : (showAvatar ? `<span class="cal-avatar">${guestInitial}</span>` : '')}
-              ${isSameDay ? `<span class="cal-name" title="Day Use: ${(bk.check_in_time||'09:30').slice(0,5)} to ${(bk.check_out_time||'16:30').slice(0,5)}">${firstName} (Day)</span>` : (!isBlocked ? `<span class="cal-name">${firstName}</span>` : '')}
-              ${isBlocked ? `<span class="cal-name">🔒 Blocked</span>` : ''}
+            <div class="cal-pill ${isBlocked ? 'blocked' : ''}" style="background:${bg};border-radius:${borderRadius};${hasReview ? 'box-shadow:0 0 0 1.5px #F59E0B;' : ''}">
+              ${pillInnerHtml}
             </div>
           </div>`;
+
+        prevGuestName = cleanGuestName;
+        prevBookingId = bk.booking_id;
       } else {
+        prevGuestName = '';
+        prevBookingId = '';
         const rate = r.rent_per_night || 0;
         cellsHtml += `
           <div class="cal-day empty ${isToday ? 'today' : ''} ${isPast ? 'past' : ''}" onclick="calCreateBooking('${r.room_id}','${ds}')" title="Free — Click to book">
-            <div class="cal-date-num">${d}</div>
-            ${rate > 0 && !isPast ? `<div class="cal-rate">₹${(rate/1000).toFixed(1)}K</div>` : ''}
+            <div class="cal-day-top-bar">
+              <span class="cal-date-num">${d}</span>
+            </div>
+            ${rate > 0 && !isPast ? `<div class="cal-rate">₹${(rate/1000).toFixed(1)}k</div>` : '<div class="cal-rate-spacer"></div>'}
           </div>`;
       }
     }
 
-    // Resolve cover image path: prefer slug from DB, fallback to room_id-based slug map
+    // Resolve cover image path using Roost property covers
     const ROOM_SLUG_MAP = {};
     const thumbSrc = (typeof window.getRoostPropertyCover === 'function')
       ? window.getRoostPropertyCover(r)
@@ -867,7 +991,7 @@ async function renderReports() {
             ${thumbHtml}
             <div style="min-width:0;">
               <strong style="font-size:14px;color:var(--dark);word-break:break-word;display:flex;align-items:center;flex-wrap:wrap;gap:6px;line-height:1.2;">
-                ${r.unit_no ? `<span style="background:#92400E;color:#fff;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:0.3px;">${escapeHtml(r.unit_no)}</span>` : ''}
+                ${r.unit_no ? `<span style="background:#0284C7;color:#fff;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:0.3px;">${escapeHtml(r.unit_no)}</span>` : ''}
                 <span>${escapeHtml(r.nickname || r.property_name || r.unit_no)}</span>
               </strong>
               <span style="color:var(--muted);font-size:11.5px;word-break:break-word;margin-top:2px;display:inline-block;">${r.unit_no}${r.rent_per_night ? ' · <span style="color:#059669;font-weight:700;">₹' + r.rent_per_night.toLocaleString('en-IN') + '/night</span>' : ''}</span>
@@ -895,17 +1019,18 @@ async function renderReports() {
     }
     .cal-hdr {
       font-size: 11px;
-      font-weight: 700;
-      color: var(--muted);
+      font-weight: 800;
+      color: #64748B;
       text-align: center;
       padding: 6px 0;
       text-transform: uppercase;
       background: #F8FAFC;
-      border-radius: 4px;
+      border-radius: 6px;
       box-sizing: border-box;
     }
     .cal-empty { min-height: 62px; }
-    .cal-day { min-height: 62px;
+    .cal-day {
+      min-height: 62px;
       border: 1px solid #E2E8F0;
       border-radius: 8px;
       padding: 3px;
@@ -915,7 +1040,7 @@ async function renderReports() {
       flex-direction: column;
       justify-content: space-between;
       transition: transform 0.1s, box-shadow 0.1s;
-      background: #fff;
+      background: #FFFFFF;
       box-sizing: border-box;
       min-width: 0;
       overflow: hidden;
@@ -926,12 +1051,13 @@ async function renderReports() {
       z-index: 2;
     }
     .cal-day.today {
-      background: #FEE2E2 !important;
-      border-color: #FF385C;
+      background: #FFF1F2 !important;
+      border-color: #FF385C !important;
+      box-shadow: inset 0 0 0 1px #FF385C !important;
     }
     .cal-day.today .cal-date-num {
-      color: #FF385C;
-      font-weight: 800;
+      color: #E11D48 !important;
+      font-weight: 900 !important;
     }
     .cal-day.past {
       opacity: 0.55;
@@ -940,121 +1066,228 @@ async function renderReports() {
       display: none;
     }
     .cal-day.empty {
-      background: #fff;
+      background: #FFFFFF;
     }
     .cal-day.booked {
       border: 1px solid rgba(0,0,0,0.06);
       background: transparent;
-      padding: 0;
+      padding: 2px 2px 3px;
     }
     .cal-day.booked.is-blocked-day {
       border: 1px dashed rgba(71, 85, 105, 0.35);
       background: #F8FAFC;
     }
-    .cal-date-num { font-size: 12px; font-weight: 800; color: #0F172A; padding: 3px 4px 0; line-height: 1.25;
+    .cal-day-top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 1px 2px 0;
+      box-sizing: border-box;
+      min-height: 15px;
+      line-height: 1;
     }
-    .cal-rate { font-size: 11px; color: #047857; font-weight: 800; text-align: center; padding-bottom: 4px; line-height: 1.25;
+    .cal-date-num {
+      font-size: 11px;
+      font-weight: 800;
+      color: #334155;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+    .cal-day-badges {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+    .cal-rate {
+      font-size: 9px;
+      color: #059669;
+      font-weight: 800;
+      text-align: right;
+      padding: 0 2px 1px;
+      line-height: 1;
+    }
+    .cal-rate-spacer {
+      height: 10px;
     }
     .cal-pill {
-      flex: 1;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 3px;
-      color: #fff;
-      font-size: 10.5px;
-      font-weight: 700;
-      padding: 3px 4px;
-      margin: 2px 0;
+      gap: 2px;
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3.5px 4px;
+      margin: 2px 0 0;
       overflow: hidden;
-      min-width: 0;
       box-sizing: border-box;
+      min-height: 27px;
     }
     .cal-pill.blocked {
       background: linear-gradient(135deg, #475569 0%, #334155 100%) !important;
       box-shadow: inset 0 1px 0 rgba(255,255,255,0.15);
     }
-    .cal-avatar {
-      width: 17px;
-      height: 17px;
-      border-radius: 50%;
-      background: rgba(255,255,255,0.3);
-      display: inline-flex;
+    .cal-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 10.5px;
+      color: #FFFFFF;
+      text-shadow: 0 1px 1.5px rgba(0,0,0,0.3);
+      max-width: 100%;
+      font-weight: 800;
+      display: block;
+      min-width: 0;
+      line-height: 1.2;
+      text-align: center;
+      letter-spacing: -0.1px;
+    }
+    .cal-stay-connector {
+      display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 9px;
+      gap: 3px;
+      width: 100%;
+      color: rgba(255,255,255,0.9);
+      font-size: 8.5px;
       font-weight: 800;
-      flex-shrink: 0;
       line-height: 1;
     }
-    .cal-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10px; color: #fff; text-shadow: 0 1px 1px rgba(0,0,0,0.25); max-width: 100%; font-weight: 700; display: inline-block; min-width: 0; line-height: 1.35; padding: 1px 0;
+    .cal-stay-arrow {
+      font-size: 8px;
+      opacity: 0.85;
+    }
+    .cal-stay-desk-name {
+      display: inline;
     }
     .cal-room-card {
       overflow: hidden;
       box-sizing: border-box;
     }
+    .cal-pay-tag {
+      font-size: 8px;
+      font-weight: 800;
+      border-radius: 4px;
+      padding: 1px 3.5px;
+      line-height: 1.1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+      flex-shrink: 0;
+      letter-spacing: -0.2px;
+      box-sizing: border-box;
+    }
+    .cal-pay-tag.paid {
+      background: #DCFCE7;
+      color: #15803D;
+      border: 1px solid #86EFAC;
+    }
+    .cal-pay-tag.due {
+      background: #FEE2E2;
+      color: #B91C1C;
+      border: 1px solid #FECACA;
+      font-weight: 900;
+    }
 
     @media (max-width: 640px) {
-      .cal-stat-grid {
+      .cal-kpi-strip {
+        display: flex !important;
+        overflow-x: auto !important;
+        flex-wrap: nowrap !important;
+        gap: 8px !important;
+        padding-bottom: 4px !important;
+        scrollbar-width: none !important;
+        margin-bottom: 12px !important;
+        -webkit-overflow-scrolling: touch !important;
+      }
+      .cal-kpi-strip::-webkit-scrollbar {
         display: none !important;
+      }
+      .cal-kpi-strip .stat-card {
+        flex: 0 0 115px !important;
+        min-width: 115px !important;
+        padding: 8px 10px !important;
+        border-radius: 10px !important;
+      }
+      .cal-kpi-strip .stat-num {
+        font-size: 16px !important;
+        line-height: 1.2 !important;
+      }
+      .cal-kpi-strip .stat-label {
+        font-size: 9px !important;
+        letter-spacing: 0.3px !important;
       }
       .cal-grid {
-        gap: 3px;
+        gap: 2px !important;
+      }
+      .cal-empty {
+        min-height: 54px !important;
+        height: 54px !important;
       }
       .cal-day {
-        min-height: 56px;
-        border-radius: 8px;
-        padding: 2px 1px;
+        min-height: 54px !important;
+        height: 54px !important;
+        border-radius: 6px !important;
+        padding: 2px 1.5px 2px !important;
       }
       .cal-date-num {
-        font-size: 10.5px;
-        font-weight: 800;
-        padding: 2px 2px 0;
+        font-size: 10px !important;
+        font-weight: 800 !important;
+        line-height: 1 !important;
       }
       .cal-rate {
-        font-size: 8px;
-        font-weight: 800;
-        padding-bottom: 2px;
+        font-size: 8px !important;
+        font-weight: 800 !important;
+        padding: 0 1px 0 !important;
+        line-height: 1 !important;
+      }
+      .cal-pay-tag {
+        font-size: 7.5px !important;
+        font-weight: 800 !important;
+        padding: 0.5px 2.5px !important;
+        border-radius: 3px !important;
+        letter-spacing: -0.2px !important;
+        line-height: 1.1 !important;
       }
       .cal-pill {
-        font-size: 9.5px;
-        padding: 3px 2px;
-        margin: 1px 0;
-        gap: 2px;
-        min-height: 22px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 100%;
-        box-sizing: border-box;
-      }
-      .cal-avatar {
-        display: none !important;
+        font-size: 9.5px !important;
+        padding: 2px 2px !important;
+        margin: 1px 0 0 !important;
+        min-height: 24px !important;
+        height: 24px !important;
       }
       .cal-name {
-        font-size: 9px !important;
+        font-size: 9.5px !important;
         font-weight: 800 !important;
+        line-height: 1.15 !important;
+        letter-spacing: -0.1px !important;
         max-width: 100% !important;
-        line-height: 1.2 !important;
         white-space: nowrap !important;
         overflow: hidden !important;
         text-overflow: ellipsis !important;
-        text-align: center !important;
         display: block !important;
-        letter-spacing: -0.2px;
+        padding: 0 !important;
       }
       .cal-hdr {
-        font-size: 10px;
-        font-weight: 800;
-        padding: 5px 0;
+        font-size: 9.5px !important;
+        font-weight: 800 !important;
+        padding: 4px 0 !important;
+        border-radius: 4px !important;
       }
       .cal-room-card {
         padding: 10px 6px !important;
-        border-radius: 14px;
+        border-radius: 12px !important;
         margin-bottom: 12px !important;
       }
       .cal-room-header {
-        margin-bottom: 8px !important;
+        margin-bottom: 6px !important;
       }
     }
   `;
@@ -1082,14 +1315,11 @@ window.calOpenWhatsApp = function(bkId, btn) {
 };
 
 window.calDeleteBooking = async function(bkId, guestName, roomId) {
-  // If deleting a blocked slot, record in dismissed blocks so auto-sync never re-blocks it
-  if (String(bkId).startsWith('BLK_') || (guestName && guestName.toLowerCase().includes('blocked'))) {
-    try {
-      const { data: bRow } = await sb.from('guest_register').select('room_id, check_in, check_out, ical_uid').eq('booking_id', bkId).maybeSingle();
-      if (bRow && window.dismissBlockedSlot) {
-        window.dismissBlockedSlot(bRow.room_id || roomId, bRow.check_in, bRow.check_out, bRow.ical_uid);
-      }
-    } catch(e) {}
+  // 🔒 STRICT ROLE PROTECTION: Caretakers CANNOT delete bookings
+  if (window.SESSION?.role === 'caretaker') {
+    if (window.fsn) fsn.error('Permission Denied', '⚠️ Caretakers booking delete nahi kar sakte.');
+    else alert('Permission Denied: Caretakers booking delete nahi kar sakte.');
+    return;
   }
   if (typeof window.archiveAndSoftDeleteBooking === 'function') {
     const ok = await window.archiveAndSoftDeleteBooking(bkId, guestName, roomId);
@@ -1268,10 +1498,10 @@ async function showMultiBookingList(bookings, roomId, dateStr) {
           <button class="btn-sm" style="background:#0F172A;color:#fff;flex:1;" onclick="this.closest('.modal-overlay').remove(); openBookingDetails('${b.booking_id}');">📋 Details</button>
           <button class="btn-sm" onclick="this.closest('.modal-overlay').remove(); if(window.editBooking) editBooking('${b.booking_id}');" style="flex:1;">✏️ Edit</button>
           <button class="btn-sm secondary" onclick="this.closest('.modal-overlay').remove(); if(window.openAddPaymentModal) openAddPaymentModal('${b.booking_id}'); else if(window.showPaymentModal) showPaymentModal('${b.booking_id}');" style="flex:1;">💰 Pay</button>
-          <button class="btn-sm" style="background:#92400E;color:#fff;flex:1;" onclick="this.closest('.modal-overlay').remove(); if(window.showSecurityDepositModal) showSecurityDepositModal('${b.booking_id}');" title="Manage Security Deposit">🛡️ Deposit</button>
+          <button class="btn-sm" style="background:#0284C7;color:#fff;flex:1;" onclick="this.closest('.modal-overlay').remove(); if(window.showSecurityDepositModal) showSecurityDepositModal('${b.booking_id}');" title="Manage Security Deposit">🛡️ Deposit</button>
           <button class="btn-sm" style="background:#7C3AED;color:#fff;flex:1;" onclick="this.closest('.modal-overlay').remove(); openExtractBookingModal('${b.booking_id}', '${dateStr}');">✂️ Shift</button>
           <button class="btn-sm" style="background:#25D366;color:#fff;flex:1;" onclick="calOpenWhatsApp('${b.booking_id}', this);">📱 WA</button>
-          <button class="btn-sm danger" onclick="calDeleteBooking('${b.booking_id}', '${(b.guest_name || 'Booking').replace(/'/g, "\\'")}', '${b.room_id}');" style="background:#DC2626;color:#fff;flex:1;">🗑️ Del</button>
+          ${window.SESSION?.role !== 'caretaker' ? `<button class="btn-sm danger" onclick="calDeleteBooking('${b.booking_id}', '${(b.guest_name || 'Booking').replace(/'/g, "\\'")}', '${b.room_id}');" style="background:#DC2626;color:#fff;flex:1;">🗑️ Del</button>` : ''}
         </div>
       </div>
     `;
@@ -1307,27 +1537,49 @@ async function showBookingPopup(roomId, dateStr, directBookingId) {
     return openBookingDetails(directBookingId);
   }
 
-  // Support room_id normalization & aliases (e.g., GOM-301 vs FLAT301 vs Flat 301, GOM-402 vs FLAT402)
+  // Support room_id normalization & aliases strictly separated to prevent cross-property bleed
   const roomAliases = [roomId];
   const cleanRid = String(roomId || '').replace(/[\s\-_]/g, '').toUpperCase();
-  if (cleanRid.includes('301')) {
-    roomAliases.push('GOM-301', 'FLAT301', 'Flat 301', '301');
-  } else if (cleanRid.includes('402')) {
-    roomAliases.push('GOM-402', 'FLAT402', 'Flat 402', '402', 'LUL-402');
-  } else if (cleanRid.includes('101')) {
-    roomAliases.push('GOM-101', 'FLAT101', 'Flat 101', '101', 'VIL-101', 'LUL-101');
-  } else if (cleanRid.includes('102')) {
-    roomAliases.push('GOM-102', 'FLAT102', 'Flat 102', '102', 'VIL-102');
+  if (cleanRid.startsWith('LUL402')) {
+    roomAliases.push('LUL-402', 'LUL402');
+  } else if (cleanRid.startsWith('FLAT402') || cleanRid.startsWith('GOM402') || cleanRid === '402') {
+    roomAliases.push('Flat 402', 'GOM-402', 'FLAT402', 'GOM402', '402');
+  } else if (cleanRid.startsWith('VIL101')) {
+    roomAliases.push('VIL-101', 'VIL101');
+  } else if (cleanRid.startsWith('LUL101')) {
+    roomAliases.push('LUL-101', 'LUL101');
+  } else if (cleanRid.startsWith('GOM101') || cleanRid === 'FLAT101' || cleanRid === '101') {
+    roomAliases.push('GOM-101', 'FLAT101', 'Flat 101', '101');
+  } else if (cleanRid.startsWith('VIL102')) {
+    roomAliases.push('VIL-102', 'VIL102');
+  } else if (cleanRid.startsWith('GOM102') || cleanRid === 'FLAT102' || cleanRid === '102') {
+    roomAliases.push('GOM-102', 'FLAT102', 'Flat 102', '102');
+  } else if (cleanRid.startsWith('VIL103')) {
+    roomAliases.push('VIL-103', 'VIL103');
+  } else if (cleanRid.startsWith('VIL104')) {
+    roomAliases.push('VIL-104', 'VIL104');
+  } else if (cleanRid.startsWith('VIL105')) {
+    roomAliases.push('VIL-105', 'VIL105');
+  } else if (cleanRid.startsWith('VIL106')) {
+    roomAliases.push('VIL-106', 'VIL106');
+  } else if (cleanRid.startsWith('VIL107')) {
+    roomAliases.push('VIL-107', 'VIL107');
+  } else if (cleanRid.startsWith('VIL108')) {
+    roomAliases.push('VIL-108', 'VIL108');
   } else if (cleanRid.includes('201')) {
     roomAliases.push('GOM-201', 'FLAT201', 'Flat 201', '201');
   } else if (cleanRid.includes('202')) {
     roomAliases.push('GOM-202', 'FLAT202', 'Flat 202', '202');
+  } else if (cleanRid.includes('301')) {
+    roomAliases.push('GOM-301', 'FLAT301', 'Flat 301', '301');
   } else if (cleanRid.includes('302')) {
     roomAliases.push('GOM-302', 'FLAT302', 'Flat 302', '302');
   } else if (cleanRid.includes('401')) {
     roomAliases.push('GOM-401', 'FLAT401', 'Flat 401', '401');
   } else if (cleanRid.includes('501')) {
     roomAliases.push('GOM-501', 'FLAT501', 'Flat 501', '501');
+  } else if (cleanRid.includes('502') || cleanRid.includes('SUKOON')) {
+    roomAliases.push('GOM-502', 'FLAT502', 'Flat 502', '502');
   }
 
   // 1. Fetch standard overnight stays active on dateStr
@@ -1465,12 +1717,7 @@ window.openBookingDetails = async function(bId) {
     .neq('verification_status', 'rejected');
 
   const totalPaid = (pays || []).reduce((s, p) => s + (p.amount || 0), 0);
-  const isOnlineBk = (b.booking_mode === 'Online-Airbnb' || b.booking_mode === 'Online-Booking.com' || !!b.airbnb_confirmation_code);
-  const isPaidStat = String(b.payment_status || '').toLowerCase() === 'paid';
-  let due = Math.max((b.total_amount || 0) - totalPaid, 0);
-  if (isOnlineBk && (isPaidStat || totalPaid > 0 || !b.total_amount)) {
-    due = 0;
-  }
+  const due = Math.max((b.total_amount || 0) - totalPaid, 0);
   const nights = (b.check_in && b.check_out) ? Math.max(Math.round((new Date(b.check_out) - new Date(b.check_in)) / 86400000), 1) : 1;
   const idPaths = (b.id_proof_photo_paths || b.id_proof_photo_path || '').split(',').filter(Boolean);
 
@@ -1493,7 +1740,7 @@ window.openBookingDetails = async function(bId) {
         <div><strong>Property:</strong> ${propLabel(b.rooms) || b.room_id}</div>
         <div><strong>Channel Mode:</strong> <span style="font-weight:700;color:${isBlocked ? '#475569' : (b.booking_mode==='Online-Airbnb'?'#2563EB':'#D97706')}">${isBlocked ? '🔒 Offline-Blocked' : b.booking_mode}</span></div>
         <div><strong>Dates:</strong> 🗓️ ${b.check_in} ➔ ${b.check_out} (<strong>${nights}</strong> Night${nights>1?'s':''})</div>
-        ${!isBlocked ? `<div><strong>Total Amount:</strong> ₹${(b.total_amount||0).toLocaleString('en-IN')} | <strong>Paid:</strong> ₹${(isOnlineBk && due === 0 ? (b.total_amount || totalPaid) : totalPaid).toLocaleString('en-IN')} | <strong style="color:${due>0?'#DC2626':'#059669'}">${isOnlineBk && due === 0 ? '✓ Paid via Airbnb' : `Due: ₹${due.toLocaleString('en-IN')}`}</strong></div>` : '<div style="color:var(--muted);font-size:12px;">This slot is blocked / unavailable on Airbnb. You can convert it to a real guest booking below.</div>'}
+        ${!isBlocked ? `<div><strong>Total Amount:</strong> ₹${(b.total_amount||0).toLocaleString('en-IN')} | <strong>Paid:</strong> ₹${totalPaid.toLocaleString('en-IN')} | <strong style="color:${due>0?'#DC2626':'#059669'}">Due: ₹${due.toLocaleString('en-IN')}</strong></div>` : '<div style="color:var(--muted);font-size:12px;">This slot is blocked / unavailable on Airbnb. You can convert it to a real guest booking below.</div>'}
         ${sec && sec.status !== 'none' && (sec.amount > 0 || sec.status === 'pending') ? `
           <div style="background:#F0FDF4;border:1px solid #BBF7D0;padding:8px 12px;border-radius:8px;margin-top:6px;font-size:12.5px;color:#166534;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
             <div>
@@ -1545,7 +1792,7 @@ window.openBookingDetails = async function(bId) {
           <button onclick="this.closest('.modal-overlay').remove(); if(window.openAddPaymentModal) openAddPaymentModal('${b.booking_id}'); else if(window.showPaymentModal) showPaymentModal('${b.booking_id}');" style="padding:10px;background:#059669;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">
             💵 Add Payment
           </button>
-          <button onclick="this.closest('.modal-overlay').remove(); if(window.showSecurityDepositModal) showSecurityDepositModal('${b.booking_id}');" style="padding:10px;background:#92400E;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">
+          <button onclick="this.closest('.modal-overlay').remove(); if(window.showSecurityDepositModal) showSecurityDepositModal('${b.booking_id}');" style="padding:10px;background:#0284C7;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">
             🛡️ Security Deposit
           </button>
           <button onclick="this.closest('.modal-overlay').remove(); openExtractBookingModal('${b.booking_id}', '${b.check_in}');" style="padding:10px;background:#7C3AED;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">
@@ -1558,9 +1805,11 @@ window.openBookingDetails = async function(bId) {
             📱 WhatsApp
           </button>
         `}
-        <button onclick="calDeleteBooking('${b.booking_id}', '${(b.guest_name||'Booking').replace(/'/g, "\\'")}', '${b.room_id}');" style="padding:10px;background:#DC2626;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;grid-column:span 2;margin-top:2px;">
-          🗑️ Delete Booking / Block
-        </button>
+        ${window.SESSION?.role !== 'caretaker' ? `
+          <button onclick="calDeleteBooking('${b.booking_id}', '${(b.guest_name||'Booking').replace(/'/g, "\\'")}', '${b.room_id}');" style="padding:10px;background:#DC2626;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;grid-column:span 2;margin-top:2px;">
+            🗑️ Delete Booking / Block
+          </button>
+        ` : ''}
       </div>
 
     </div>
@@ -1574,9 +1823,11 @@ window.openBookingDetails = async function(bId) {
 // room + dates pre-filled so the new booking_id is never BLK_
 // ═══════════════════════════════════════════════════════════
 window.calConvertBlockToBooking = async function(blkId, roomId, checkIn, checkOut, btn) {
-  // Close the popup immediately
+  // Close any modal or drawer immediately
   const overlay = btn?.closest('.modal-overlay');
   if (overlay) overlay.remove();
+  document.querySelectorAll('.modal-overlay').forEach(m => m.remove());
+  if (typeof window.closeBookingDrawer === 'function') window.closeBookingDrawer();
 
   // Confirm intent
   const ok = confirm(`Convert blocked dates ${checkIn} → ${checkOut} to a real guest booking?\n\nThe block will be removed and a fresh booking form will open.`);
@@ -1584,24 +1835,66 @@ window.calConvertBlockToBooking = async function(blkId, roomId, checkIn, checkOu
 
   try {
     // Delete the blocked slot from DB
-    if (window.dismissBlockedSlot) {
-      window.dismissBlockedSlot(roomId, checkIn, checkOut, blkId);
-    }
     await sb.from('guest_register').delete().eq('booking_id', blkId);
+    if (window.fsn) fsn.info('Block Removed', 'Opening booking form with pre-filled dates...');
   } catch (e) {
     console.warn('[UHH] Could not delete block before convert:', e);
-    // Continue anyway — user can delete it manually
   }
 
-  // Open Add Booking form with room + dates pre-filled
-  if (window.renderAddBooking) {
-    renderAddBooking({ room_id: roomId, check_in: checkIn, check_out: checkOut });
+  // Pre-fill parameters and open Add Booking form
+  const prefill = { room_id: roomId, check_in: checkIn, check_out: checkOut, guest_name: '', phone: '' };
+  window._bookingPrefill = {
+    roomId: roomId,
+    checkIn: checkIn,
+    checkOut: checkOut,
+    guestName: '',
+    guestPhone: ''
+  };
+
+  if (typeof window.renderAddBooking === 'function') {
+    window.renderAddBooking(prefill);
+  } else if (typeof renderAddBooking === 'function') {
+    renderAddBooking(prefill);
   } else {
     // Fallback: navigate to bookings tab then open form
     if (typeof navigate === 'function') navigate('bookings');
     setTimeout(() => {
-      if (window.renderAddBooking) renderAddBooking({ room_id: roomId, check_in: checkIn, check_out: checkOut });
-    }, 500);
+      if (typeof window.renderAddBooking === 'function') window.renderAddBooking(prefill);
+      else if (typeof renderAddBooking === 'function') renderAddBooking(prefill);
+    }, 400);
+  }
+};
+
+// ═══════════════════════════════════════════════════════════
+// 🔄 MANUAL 1-CLICK CALENDAR & AIRBNB SYNC
+// ═══════════════════════════════════════════════════════════
+window.calTriggerManualSync = async function(btn) {
+  if (btn) {
+    btn.style.display = 'inline-block';
+    btn.style.transition = 'transform 0.6s ease';
+    btn.style.transform = 'rotate(360deg)';
+  }
+  if (window.fsn) fsn.info('Syncing Calendar', 'Fetching live Airbnb & OTA calendar blocks...');
+  try {
+    if (window.ICAL_SYNC && typeof window.ICAL_SYNC.syncAll === 'function') {
+      const res = await window.ICAL_SYNC.syncAll();
+      if (window.fsn) {
+        if (res && res.created > 0) {
+          fsn.success('Sync Complete', `Updated ${res.created} calendar block(s) from Airbnb.`);
+        } else {
+          fsn.success('All Synced', 'All calendar dates and blocks are up to date.');
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('[Calendar] Manual sync error:', e);
+  } finally {
+    if (btn) {
+      setTimeout(() => {
+        btn.style.transform = '';
+      }, 600);
+    }
+    renderReports();
   }
 };
 
@@ -2180,13 +2473,13 @@ async function renderFYSummary(range = 'FY', propFilter = '', modeFilter = '') {
   else { let fy = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1; s = fy + '-04-01'; e = (fy + 1) + '-03-31'; label = `FY ${fy}-${fy + 1}`; }
 
   const [gs, ex, py] = await Promise.all([
-    sb.from('guest_register').select('booking_id,check_in,total_amount,room_id,guest_name,booking_mode,is_review_booking'),
+    sb.from('guest_register').select('booking_id,check_in,total_amount,room_id,guest_name,booking_mode,is_review_booking').gte('check_in', s).lte('check_in', e),
     sb.from('expenses').select('amount,month'),
     sb.from('payment_history').select('booking_id,amount'),
   ]);
 
   let fg = (gs.data || []).filter(g => g.check_in >= s && g.check_in <= e);
-  fg = fg.filter(g => g.guest_name && g.guest_name.toLowerCase().trim() !== 'pending');
+  fg = fg.filter(g => g.guest_name && g.guest_name.toLowerCase().trim() !== 'pending' && !g.is_review_booking);
   if (propFilter) fg = fg.filter(g => g.room_id === propFilter);
   if (modeFilter === 'Online') fg = fg.filter(g => g.booking_mode === 'Online-Airbnb');
   if (modeFilter === 'Offline') fg = fg.filter(g => g.booking_mode !== 'Online-Airbnb');
@@ -2240,7 +2533,7 @@ async function renderFYSummary(range = 'FY', propFilter = '', modeFilter = '') {
 
   if (isCA) {
     appEl.innerHTML = `<div class="ca-wrap">
-      <div class="ca-header"><img src='assets/logo.svg' alt="" style="width:48px;height:48px;object-fit:contain;border-radius:10px;margin-bottom:6px;" />
+      <div class="ca-header"><img src="assets/logo.png" alt="" style="width:48px;height:48px;object-fit:contain;border-radius:10px;margin-bottom:6px;" />
         <h1>${BRAND}</h1><div class="sub">👋 ${SESSION.displayName || 'CA'} — Accountant</div>
         <button class="ca-logout" onclick="logout()">🚪 Logout</button></div>
       ${summaryContent}
@@ -2258,7 +2551,7 @@ function downloadFYData() {
   d.bookings.forEach(g => {
     csv += `${g.booking_id},${g.guest_name},${g.room_id},${g.check_in},${d.paidMap[g.booking_id] || 0}\n`;
   });
-  csv += `\n"ROOST AND REST STAYS"\n"roostandrest.github.io"\n""\n`;
+  csv += `\n"ROOST AND REST STAYS"\n"roostandrest.github.io"\n`;
   window.exportCSV(csv, `Financial_${d.label}.csv`);
 }
 
