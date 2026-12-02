@@ -514,7 +514,7 @@ window.renderIcalSync = async function() {
             ${configured.map(r => {
               const bcom = ICAL_SYNC.getBookingComUrl(r);
               const abnb = r.airbnb_ical_url;
-              const exportFeed = `https://airbnbmanager.github.io/calendar.html?export_ical=${r.room_id}`;
+              const exportFeed = `https://roostandrest.github.io/calendar.html?export_ical=${r.room_id}`;
               return `
               <tr>
                 <td>

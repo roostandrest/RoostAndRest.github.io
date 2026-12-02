@@ -410,7 +410,7 @@ function roomContactOptions(emps, selectedId, allowedRoles = ['Caretaker', 'Chec
 function roomFormFields(r = {}, emps = []) {
   return `
     <div class="form-grid">
-      <div class="form-group"><label>Room ID *</label><input id="roomId" value="${r.room_id || ''}" ${r.room_id ? 'readonly' : ''} placeholder="e.g. GOM-101" /></div>
+      <div class="form-group"><label>Room ID *</label><input id="roomId" value="${r.room_id || ''}" ${r.room_id ? 'readonly' : ''} placeholder="e.g. RST-101" /></div>
       <div class="form-group"><label>Airbnb Listing Name</label><input id="propertyName" value="${r.property_name || ''}" placeholder="Full listing name" /></div>
     </div>
     <div class="form-grid">
@@ -458,7 +458,7 @@ function roomFormFields(r = {}, emps = []) {
     <div class="form-group"><label>Directions</label><textarea id="directions" placeholder="Chaurahe se kaise aana hai, kahan mudna hai...">${r.directions || ''}</textarea></div>
     <div class="form-group"><label>Nearby Landmarks</label><input id="landmarks" value="${r.landmarks || ''}" placeholder="Lulu Mall 10 min, Max Hospital 5 min" /></div>
     <div class="form-group"><label>Floor Info (for guest)</label><input id="floorInfo" value="${r.floor_info || ''}" placeholder="e.g. Property located on 2nd floor" /></div>
-    <div class="form-group"><label>📶 WiFi Name (SSID)</label><input id="wifiSsid" value="${r.wifi_ssid || ''}" placeholder="e.g. UniqueHaven_WiFi" /></div>
+    <div class="form-group"><label>📶 WiFi Name (SSID)</label><input id="wifiSsid" value="${r.wifi_ssid || ''}" placeholder="e.g. RoostAndRest_WiFi" /></div>
     <div class="form-group"><label>🔑 WiFi Password</label><input id="wifiPassword" value="${r.wifi_password || 'Airbnb.in1'}" placeholder="Airbnb.in1" /></div>
 
     <div class="section-title" style="margin-top:12px;">🔐 Lock & Key</div>
@@ -569,8 +569,8 @@ function roomFormFields(r = {}, emps = []) {
         <span>🟢</span> Roost & Rest 2-Way Master Calendar Export Feed (Copy &amp; Paste to OTAs)
       </label>
       <div style="display:flex;gap:8px;margin-top:6px;">
-        <input readonly value="https://airbnbmanager.github.io/calendar.html?export_ical=${r.room_id}" style="background:#fff;font-size:12px;font-family:monospace;flex:1;font-weight:700;color:#166534;" />
-        <button type="button" onclick="navigator.clipboard.writeText('https://airbnbmanager.github.io/calendar.html?export_ical=${r.room_id}');if(window.fsn)fsn.success('Copied','Master export feed copied!');else alert('Link copied!');" style="padding:8px 16px;background:#166534;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:12.5px;cursor:pointer;white-space:nowrap;box-shadow:0 2px 6px rgba(22,101,52,0.25);">📋 Copy Master Feed</button>
+        <input readonly value="https://roostandrest.github.io/calendar.html?export_ical=${r.room_id}" style="background:#fff;font-size:12px;font-family:monospace;flex:1;font-weight:700;color:#166534;" />
+        <button type="button" onclick="navigator.clipboard.writeText('https://roostandrest.github.io/calendar.html?export_ical=${r.room_id}');if(window.fsn)fsn.success('Copied','Master export feed copied!');else alert('Link copied!');" style="padding:8px 16px;background:#166534;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:12.5px;cursor:pointer;white-space:nowrap;box-shadow:0 2px 6px rgba(22,101,52,0.25);">📋 Copy Master Feed</button>
       </div>
       <div style="color:#166534;font-size:11.5px;margin-top:6px;line-height:1.4;">
         💡 <strong>Zero Double-Booking Guarantee:</strong> Copy this Master link and paste it into Airbnb, Booking.com, Agoda, and MakeMyTrip &quot;Import Calendar&quot; settings. Kisi bhi channel par booking aane se baki sabhi OTAs par dates automatically instant block ho jayengi!

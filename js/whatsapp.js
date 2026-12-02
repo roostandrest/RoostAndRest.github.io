@@ -198,10 +198,10 @@ async function buildMessageData(bkId) {
     propertyFullName: room.property_name || room.nickname || roomId,
     flat: room.unit_no || roomId,
     floor: room.floor || '',
-    address: room.address || 'Vikalp Khand, Gomti Nagar, Lucknow',
+    address: room.address || 'Lucknow, Uttar Pradesh',
     mapLink: room.map_link || '',
     propertyURL: window.getPropertyURL(room.nickname),
-    wifi: room.wifi_ssid || 'UniqueHaven_WiFi',
+    wifi: room.wifi_ssid || 'RoostAndRest_WiFi',
     wifiPass: room.wifi_password || 'Airbnb.in1',
     keyNo: room.key_number || 'With Caretaker',
     lockType: room.lock_type || 'Physical',
@@ -436,16 +436,15 @@ Save our number — we'd love to host you again.
 
 // ═══ INVESTOR CHECK-IN ALERT — short, no payment breakdown ═══
 function tplInvestorAlert(d) {
-  return `*Booking Update*
+  const todayLabel = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+  return `📌 *Booking Update (${todayLabel})*
+🏠 *Property:* ${d.propertyName} (${d.flat})
+👤 *Guest Name:* ${d.guestName || 'Guest'}
+📅 *Check-in Date:* ${fmtDate(d.checkIn)}
+📅 *Check-out Date:* ${fmtDate(d.checkOut)} (${d.nights}N)
+💰 *Total Booking Amount:* ₹${d.total.toLocaleString('en-IN')}
 
-Property: ${d.propertyName} (${d.flat})
-Booking: ${d.isAirbnb ? 'Online (Airbnb)' : 'Offline (Direct)'}
-Check-in: ${fmtDate(d.checkIn)}, ${d.checkInTime}
-Check-out: ${fmtDate(d.checkOut)}, ${d.checkOutTime}
-Nights: ${d.nights}
-Amount: ₹${d.total.toLocaleString('en-IN')}
-
-— Team ${BRAND_NAME}`;
+_${BRAND_NAME}_`;
 }
 
 // ═══ SECURITY DEPOSIT RECEIPT (On Collection) ═══

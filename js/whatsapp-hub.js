@@ -6,91 +6,36 @@
 // ═══════════════════════════════════════════════════════════
 
 (function() {
-  const WA_LOCAL_CONFIG_KEY = 'uhhs_wa_clean_v8';
-  const WA_LOCAL_LOGS_KEY = 'uhhs_wa_logs_v2';
+  const WA_LOCAL_CONFIG_KEY = 'roost_wa_clean_v1';
+  const WA_LOCAL_LOGS_KEY = 'roost_wa_logs_v1';
 
   const DEFAULT_WA_CONFIG = {
-    auto_send_enabled: true, // 🟢 1-BUTTON MASTER AUTOMATION (ON/OFF)
-    gateway_url: 'https://uhhs-whatsapp-bot.onrender.com',
+    auto_send_enabled: true,
+    gateway_url: 'http://localhost:3001',
     gateway_type: 'baileys',
     meta_phone_number_id: '',
     meta_waba_id: '',
     meta_access_token: '',
-    meta_verify_token: 'uhhs_meta_secure_2026',
+    meta_verify_token: 'roost_meta_secure_2026',
 
-    // 3 Essential Auto-Dispatches for New Bookings
-    send_welcome: true, // 🔑 Direct Guest Booking Pass (Active)
-    send_booking_group: false, // OFF (Manual / Configured Group)
-    send_investor_booking: false, // OFF
-    send_housekeeping_checkout: false, // OFF
-    send_investor_reports: false, // OFF
-    send_arrival: false, // OFF
-    send_checkout: false, // OFF
+    ai_auto_reply_enabled: false,
+    send_welcome: false,
+    send_booking_group: true,
+    send_investor_booking: true,
+    require_investor_preview: true,
+    send_daily_1pm_checkin: true,
+    laptop_reminder_1230_enabled: true,
+    reminder_phones: '919807486555',
+    send_housekeeping_checkout: false,
+    send_investor_reports: false,
+    send_arrival: false,
+    send_checkout: false,
 
-    // Group Identifiers (Configured per partner workspace)
     booking_group_id: '',
     housekeeping_group_id: '',
-    investor_groups: {
-      // Room IDs
-      'VIL-105': '120363427551867491@g.us', // The Yellow House -> Roost & Rest Owners Group
-      'VIL-103': '120363427551867491@g.us', // The Pink House -> Roost & Rest Owners Group
-      'VIL-104': '120363427551867491@g.us', // The Green House -> Roost & Rest Owners Group
-      'VIL-106': '120363427551867491@g.us', // Green forest View -> Roost & Rest Owners Group
-      'VIL-107': '120363427551867491@g.us', // The Velvet House -> Roost & Rest Owners Group
-      'LUL-101': '120363427551867491@g.us', // The Luxe Haven (1BHK) -> Roost & Rest Owners Group (Mr. Anwar Ahmad)
-      'LUL-402': '120363427551867491@g.us', // Celebrity Garden -> Roost & Rest Owners Group
-      'VIL-103': '120363427551867491@g.us', // The Pink House -> Roost & Rest Owners Group
-      'VIL-104': '120363427551867491@g.us', // The Green House -> Roost & Rest Owners Group
-      'VIL-105': '120363427551867491@g.us', // The Yellow House -> Roost & Rest Owners Group
-      'VIL-106': '120363427551867491@g.us', // Green Forest View -> Roost & Rest Owners Group (Mr. Anwar Ahmad)
-      'VIL-107': '120363427551867491@g.us', // The Velvet House -> Roost & Rest Owners Group (Mr. Anwar Ahmad)
-      'VIL-108': '120363427551867491@g.us', // Pink Paradise Villa -> Roost & Rest Owners Group (Mr. Anwar Ahmad)
-      'VIL-101': '120363412244446528@g.us', // Gomti Grand Villa -> Afzal & Hazi Group
-      'VIL-102': '120363412244446528@g.us', // Royal White House -> Afzal & Hazi Group
-      'GOM-102': '120363427249232463@g.us', // Black Beauty -> Alam Sahab
-      'GOM-302': '120363427249232463@g.us', // The Unique -> Alam Sahab
-      'GOM-201': '120363430510952329@g.us', // The Dark Blue -> Sabir Bhai
-      'GOM-101': '120363411536897935@g.us', // RedRose Palace -> Afzal Khan
-      'GOM-202': '120363412078246077@g.us', // The Brown -> Ammy Papa
-      'GOM-301': '120363409825792343@g.us', // The Light Green -> Shanu Bhaijaan
-      'GOM-401': '120363426678446574@g.us', // The Nawabi Stay -> Sanaul Mustafa
-      'GOM-501': '120363411439466222@g.us', // Starlight Blue PentHouse -> Shahil Khan
+    investor_groups: {},
 
-      // Property & Group Names
-      'Roost & Rest Owners Group': '120363427551867491@g.us',
-      'The Luxe Haven': '120363427551867491@g.us',
-      'Pink Paradise Villa': '120363427551867491@g.us',
-      'Pink Paradise': '120363427551867491@g.us',
-      'Green Forest View': '120363427551867491@g.us',
-      'Green Forest': '120363427551867491@g.us',
-      'The Velvet House': '120363427551867491@g.us',
-      'Velvet House': '120363427551867491@g.us',
-      'The Yellow House': '120363427551867491@g.us',
-      'The Green House': '120363427551867491@g.us',
-      'The Pink House': '120363427551867491@g.us',
-      'Yellow House': '120363427551867491@g.us',
-      'Anwar': '120363427551867491@g.us',
-      'Mr. Anwar Ahmad': '120363427551867491@g.us',
-      'Roost & Rest — Sabir Bhai': '120363430510952329@g.us',
-      'Sabir Bhai': '120363430510952329@g.us',
-      'Roost & Rest — Afzal & Hazi Group': '120363412244446528@g.us',
-      'Afzal & Hazi Group': '120363412244446528@g.us',
-      'Roost & Rest — Alam Sahab': '120363427249232463@g.us',
-      'Alam Sahab': '120363427249232463@g.us',
-      'Roost & Rest — Sanaul Mustafa': '120363426678446574@g.us',
-      'Sanaul Mustafa': '120363426678446574@g.us',
-      'Roost & Rest — Afzal Khan': '120363411536897935@g.us',
-      'Afzal Khan': '120363411536897935@g.us',
-      'Roost & Rest — Ammy Papa': '120363412078246077@g.us',
-      'Ammy Papa': '120363412078246077@g.us',
-      'Roost & Rest — Shanu Bhaijaan': '120363409825792343@g.us',
-      'Shanu Bhaijaan': '120363409825792343@g.us',
-      'Roost & Rest — Shahil Khan': '120363411439466222@g.us',
-      'Shahil Khan': '120363411439466222@g.us'
-    },
-
-    // Schedules
-    checkout_send_hour: 10, // 10:00 AM
+    checkout_send_hour: 10,
     arrival_before_minutes: 60
   };
 
@@ -99,7 +44,7 @@
     templates: [],
     logs: [],
     scheduled: [],
-    activeTab: 'auto',
+    activeTab: 'settings', // ⚙️ Default to WhatsApp Automation & Groups
     scheduler: null,
     gatewayConnected: false,
     gatewayUser: null
@@ -118,18 +63,11 @@
     renderHubBody();
   };
 
-  // ─── Dual-Layer Config: LocalStorage + Supabase (Free Tier Safe) ───
+  // ─── Dual-Layer Config: LocalStorage + Mac Mini Gateway API ───
   function getLocalConfig() {
     try {
       const raw = localStorage.getItem(WA_LOCAL_CONFIG_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (parsed && (parsed.booking_group_id === '120363425834560086@g.us' || !parsed.booking_group_id)) {
-        parsed.booking_group_id = '';
-        parsed.send_booking_group = false;
-        try { localStorage.setItem(WA_LOCAL_CONFIG_KEY, JSON.stringify(parsed)); } catch(e){}
-      }
-      return parsed;
+      return raw ? JSON.parse(raw) : null;
     } catch (e) { return null; }
   }
 
@@ -137,37 +75,113 @@
     try {
       localStorage.setItem(WA_LOCAL_CONFIG_KEY, JSON.stringify(c));
     } catch (e) {}
+    try {
+      const gwUrl = (c?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
+      fetch(gwUrl + '/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(c)
+      }).catch(() => {});
+    } catch (e) {}
+  }
+
+  async function saveCloudAndLocalConfig(c) {
+    if (c && typeof c === 'object') {
+      c.updated_at = new Date().toISOString();
+    }
+    setLocalConfig(c);
+    // Realtime Cloud Persistence across all devices via Supabase app_settings
+    try {
+      if (window.sb) {
+        await sb.from('app_settings').upsert({
+          key: 'whatsapp_hub_config',
+          value: JSON.stringify(c),
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'key' });
+      }
+    } catch (e) {
+      console.warn('⚠️ Cloud sync error for whatsapp_hub_config:', e);
+    }
+    // Also sync AI toggle & persistent config to active Gateway (Baileys Node Server)
+    try {
+      const gwUrl = (c?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
+      await fetch(gwUrl + '/api/ai-toggle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: c.ai_auto_reply_enabled === true })
+      });
+    } catch (e) {}
   }
 
   async function loadConfig() {
     HUB.config = { ...DEFAULT_WA_CONFIG };
-    const local = getLocalConfig();
-    if (local) {
-      HUB.config = {
-        ...HUB.config,
-        ...local,
-        investor_groups: {
-          ...DEFAULT_WA_CONFIG.investor_groups,
-          ...(local.investor_groups || {})
+
+    // 1. Fetch Cloud Config from Supabase app_settings (Single Source of Truth across all devices)
+    let cloudCfg = null;
+    try {
+      if (window.sb) {
+        const { data, error } = await sb.from('app_settings')
+          .select('value')
+          .eq('key', 'whatsapp_hub_config')
+          .limit(1);
+        if (!error && data && data[0] && data[0].value) {
+          const parsed = JSON.parse(data[0].value);
+          if (parsed && typeof parsed === 'object') cloudCfg = parsed;
         }
-      };
-    }
-    // Auto-migrate: ensure booking_group and investor_booking default to ON
-    if (HUB.config.send_booking_group === undefined || HUB.config.send_booking_group === false) {
-      HUB.config.send_booking_group = true;
-    }
-    if (HUB.config.send_investor_booking === undefined) {
-      HUB.config.send_investor_booking = true;
-    }
+      }
+    } catch (e) { console.warn('Supabase config load fallback:', e); }
+
+    // 2. Check local server (Mac Mini / Baileys Gateway)
+    let serverCfg = null;
+    try {
+      const gwUrl = (DEFAULT_WA_CONFIG.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
+      const res = await fetch(gwUrl + '/api/config');
+      if (res.ok) {
+        const d = await res.json();
+        if (d.ok && d.config && typeof d.config === 'object') {
+          serverCfg = d.config;
+        }
+      }
+    } catch (e) {}
+
+    const localSaved = getLocalConfig();
+    const tsOf = (obj) => {
+      const t = obj && obj.updated_at ? Date.parse(obj.updated_at) : 0;
+      return Number.isFinite(t) ? t : 0;
+    };
+    const candidates = [
+      { src: serverCfg, ts: tsOf(serverCfg) },
+      { src: localSaved, ts: tsOf(localSaved) },
+      { src: cloudCfg, ts: tsOf(cloudCfg) }
+    ].filter(x => x.src).sort((a, b) => a.ts - b.ts);
+    const merged = Object.assign({}, DEFAULT_WA_CONFIG, ...candidates.map(x => x.src));
+
+    HUB.config = merged;
+
+    // Strict preservation of explicit booleans
+    if (HUB.config.ai_auto_reply_enabled === undefined) HUB.config.ai_auto_reply_enabled = false;
+    if (HUB.config.auto_send_enabled === undefined) HUB.config.auto_send_enabled = true;
+    if (HUB.config.send_welcome === undefined) HUB.config.send_welcome = false;
+    if (HUB.config.send_booking_group === undefined) HUB.config.send_booking_group = true;
+    if (HUB.config.send_investor_booking === undefined) HUB.config.send_investor_booking = true;
+    if (HUB.config.send_daily_1pm_checkin === undefined) HUB.config.send_daily_1pm_checkin = true;
+    if (HUB.config.laptop_reminder_1230_enabled === undefined) HUB.config.laptop_reminder_1230_enabled = true;
+    if (!HUB.config.reminder_phones) HUB.config.reminder_phones = '919807486555';
+    HUB.config.investor_groups = { ...DEFAULT_WA_CONFIG.investor_groups, ...(HUB.config.investor_groups || {}) };
+
     if (!HUB.config.booking_group_id) {
       HUB.config.booking_group_id = DEFAULT_WA_CONFIG.booking_group_id;
     }
-    // Dry-run mode is completely removed — always LIVE dispatches
-    delete HUB.config.dry_run_mode;
-    if (HUB.config.auto_send_enabled !== false) {
-      HUB.config.auto_send_enabled = true;
+    if (!HUB.config.gateway_url || HUB.config.gateway_url.includes('onrender.com')) {
+      HUB.config.gateway_url = 'http://localhost:3001';
     }
+    delete HUB.config.dry_run_mode;
+    setLocalConfig(HUB.config);
     startGatewayKeepAlive();
+    if (!window._invAutoSyncedOnce && typeof window.syncInvestorGroupsFromTable === 'function') {
+      window._invAutoSyncedOnce = true;
+      setTimeout(() => { window.syncInvestorGroupsFromTable(false).catch(() => {}); }, 1800);
+    }
     return HUB.config;
   }
 
@@ -176,7 +190,7 @@
     if (window._waGatewayPingInterval) return;
     window._waGatewayPingInterval = setInterval(async () => {
       try {
-        const gwUrl = (HUB.config?.gateway_url || 'https://uhhs-whatsapp-bot.onrender.com').replace(/\/+$/, '');
+        const gwUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
         await fetch(gwUrl + '/health');
       } catch (e) {}
     }, 4 * 60 * 1000);
@@ -201,14 +215,34 @@
   async function loadLogs(limit = 100) {
     const local = getLocalLogs();
     let dbLogs = [];
+
+    // 1. Fetch live persistent logs from Mac Mini / active Gateway API
+    const gwCandidates = [
+      (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, ''),
+      'http://localhost:3001'
+    ];
+    for (const gwUrl of [...new Set(gwCandidates)]) {
+      try {
+        const res = await fetch(gwUrl + '/api/audit-logs');
+        if (res.ok) {
+          const d = await res.json();
+          if (d.ok && Array.isArray(d.logs) && d.logs.length > 0) {
+            dbLogs = d.logs;
+            break;
+          }
+        }
+      } catch (e) {}
+    }
+
+    // 2. Fetch Supabase logs if accessible
     try {
       if (window.sb) {
         const { data } = await sb.from('whatsapp_log').select('*').order('sent_at', { ascending: false }).limit(limit);
-        if (data) dbLogs = data;
+        if (data && data.length) dbLogs = dbLogs.concat(data);
       }
     } catch (e) {}
 
-    // Merge logs
+    // Merge logs deduplicating by ID or timestamp+phone
     const map = new Map();
     dbLogs.forEach(l => map.set(l.id || `${l.sent_at}_${l.phone}`, l));
     local.forEach(l => {
@@ -216,9 +250,40 @@
       if (!map.has(k)) map.set(k, l);
     });
 
-    HUB.logs = Array.from(map.values()).sort((a, b) => new Date(b.sent_at || 0) - new Date(a.sent_at || 0));
+    const clearedAt = parseInt(localStorage.getItem('roost_wa_logs_cleared_at') || '0', 10);
+    let merged = Array.from(map.values());
+    if (clearedAt > 0) {
+      merged = merged.filter(l => {
+        const t = new Date(l.sent_at || 0).getTime();
+        return t > clearedAt;
+      });
+    }
+
+    HUB.logs = merged.sort((a, b) => new Date(b.sent_at || 0) - new Date(a.sent_at || 0));
     return HUB.logs;
   }
+
+  window.clearAllWhatsAppLogs = async function() {
+    if (!confirm('Are you sure you want to delete all previous message logs? This will reset the message counter to 0.')) return;
+    const now = Date.now();
+    localStorage.setItem(WA_LOCAL_LOGS_KEY, '[]');
+    localStorage.setItem('roost_wa_logs_cleared_at', String(now));
+    HUB.logs = [];
+
+    const gwCandidates = [
+      (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, ''),
+      'http://localhost:3001'
+    ];
+    for (const gwUrl of [...new Set(gwCandidates)]) {
+      try {
+        await fetch(gwUrl + '/api/audit-logs/clear', { method: 'POST' });
+      } catch (e) {}
+    }
+
+    const el = document.getElementById('hubBody');
+    if (el && HUB.activeTab === 'log') el.innerHTML = renderLogTab();
+    if (window.fsn?.toast) fsn.toast('🗑️ All previous message logs have been deleted successfully!');
+  };
 
   // ─── Load templates ───
   const BUILTIN_TEMPLATES = [
@@ -226,7 +291,7 @@
       template_name: 'guest_confirmation',
       display_name: '🎉 New Booking Confirmation (Guest)',
       auto_send: true,
-      body_text: 'Hi {{1}}, welcome to Roost And Rest Stays Stay! 🎉\n\nYour booking is confirmed:\n📍 Property: {{2}}\n📅 Check-in: {{3}}\n📅 Check-out: {{4}}\n\nWe\'ll send arrival details 1 hour before your check-in with WiFi and key info.\n\nFor any query: 9807486555'
+      body_text: 'Hi {{1}}, welcome to Roost And Rest Stays! 🎉\n\nYour booking is confirmed:\n📍 Property: {{2}}\n📅 Check-in: {{3}}\n📅 Check-out: {{4}}\n\nWe\'ll send arrival details 1 hour before your check-in with WiFi and key info.\n\nFor any query: 9807486555'
     },
     {
       template_name: 'booking_group_alert',
@@ -244,7 +309,7 @@
       template_name: 'investor_report',
       display_name: '📊 Monthly Statement (Investor Group)',
       auto_send: true,
-      body_text: '📊 *MONTHLY INVESTOR STATEMENT — {{1}}*\n━━━━━━━━━━━━━━━━━━\n👤 *Investor:* {{2}}\n🏠 *Property:* {{3}}\n💵 *Gross Revenue:* ₹{{4}}\n📉 *Expenses & Ops:* -₹{{5}}\n━━━━━━━━━━━━━━━━━━\n💰 *NET PAYOUT:* ₹{{6}}\n━━━━━━━━━━━━━━━━━━\n_Generated via Roost And Rest CRM_'
+      body_text: '📊 *MONTHLY INVESTOR STATEMENT — {{1}}*\n━━━━━━━━━━━━━━━━━━\n👤 *Investor:* {{2}}\n🏠 *Property:* {{3}}\n💵 *Gross Revenue:* ₹{{4}}\n📉 *Expenses & Ops:* -₹{{5}}\n━━━━━━━━━━━━━━━━━━\n💰 *NET PAYOUT:* ₹{{6}}\n━━━━━━━━━━━━━━━━━━\n_Generated via Roost & Rest CRM_'
     },
     {
       template_name: 'new_booking_investor',
@@ -344,20 +409,31 @@
     await loadConfig();
 
     // 1. MASTER ON/OFF CHECK
-    if (!HUB.config.auto_send_enabled) {
+    if (HUB.config.auto_send_enabled !== true) {
       console.log('🛑 [WhatsApp Hub] Auto-send is MASTER OFF. Skipping message for:', to);
       return { ok: false, reason: 'master_off' };
     }
 
     // 2. GRANULAR TOGGLE CHECK
-    if (type === 'new_booking_group' && HUB.config.send_booking_group === false) {
-      console.log('🛑 [WhatsApp Hub] Booking Group alerts are OFF.');
+    const isBookingGroup = String(to) === String(HUB.config.booking_group_id) ||
+                           type === 'new_booking_group' ||
+                           type === 'booking_group_alert' ||
+                           (text && text.includes('BOOKING DATA'));
+
+    if (isBookingGroup && HUB.config.send_booking_group !== true) {
+      console.log('🛑 [WhatsApp Hub] Booking Group alerts are OFF. Dropping dispatch for:', to);
       return { ok: false, reason: 'subtoggle_off' };
     }
-    if (type === 'new_booking_investor' && HUB.config.send_investor_booking === false) {
-      console.log('🛑 [WhatsApp Hub] Investor Booking alerts are OFF.');
+
+    const isInvestorGroup = type === 'new_booking_investor' ||
+                            type === 'investor_report' ||
+                            (text && (text.includes('Investor') || text.includes('INVESTOR')));
+
+    if (isInvestorGroup && HUB.config.send_investor_booking !== true) {
+      console.log('🛑 [WhatsApp Hub] Investor Booking alerts are OFF. Dropping dispatch for:', to);
       return { ok: false, reason: 'subtoggle_off' };
     }
+
     if (type === 'housekeeping_checkout' && !HUB.config.send_housekeeping_checkout) {
       console.log('🛑 [WhatsApp Hub] Housekeeping Checkout alerts are OFF.');
       return { ok: false, reason: 'subtoggle_off' };
@@ -366,8 +442,11 @@
       console.log('🛑 [WhatsApp Hub] Investor Group monthly reports are OFF.');
       return { ok: false, reason: 'subtoggle_off' };
     }
-    if (type === 'guest_welcome' && HUB.config.send_welcome === false) {
-      return { ok: false, reason: 'subtoggle_off' };
+    // STRICT GUEST PASS TOGGLE GUARD:
+    // If recipient is a private user/guest (not a group) and not an explicit manual test/send:
+    if ((type === 'guest_welcome' || (!isGroup && type !== 'direct_test' && type !== 'guest_pass_manual')) && HUB.config.send_welcome !== true) {
+      console.log('🛑 [WhatsApp Hub] Guest Booking Pass automation is OFF. Blocking automated message to guest phone:', to);
+      return { ok: false, reason: 'guest_pass_disabled' };
     }
     if (type === 'checkout_reminder' && !HUB.config.send_checkout) {
       return { ok: false, reason: 'subtoggle_off' };
@@ -437,42 +516,59 @@
       }
     }
 
-    const gatewayUrl = HUB.config.gateway_url || 'https://uhhs-whatsapp-bot.onrender.com';
-    try {
-      const endpoint = gatewayUrl.replace(/\/+$/, '') + '/send-message';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: targetPhone,
-          message: text,
-          isGroup: !!isGroup
-        })
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Gateway returned status ' + res.status);
-      }
-
-      logEntry.status = 'sent';
-      logEntry.api_response = data;
-      appendLocalLog(logEntry);
-      try { if (window.sb) await sb.from('whatsapp_log').insert(logEntry); } catch (e) {}
-
-      console.log('✅ [WhatsApp Hub] Dispatched successfully to:', targetPhone);
-      if (window.fsn) fsn.success('WhatsApp Sent', `Delivered to ${targetPhone}`);
-      return { ok: true, data };
-    } catch (err) {
-      logEntry.status = 'failed';
-      logEntry.error_message = err.message;
-      appendLocalLog(logEntry);
-      try { if (window.sb) await sb.from('whatsapp_log').insert(logEntry); } catch (e) {}
-
-      console.warn('❌ [WhatsApp Hub] Gateway failed:', err.message);
-      if (window.fsn) fsn.warn('WhatsApp Gateway Notice', `Could not reach ${gatewayUrl}. Error: ${err.message}`);
-      return { ok: false, error: err.message };
+    // Smart candidate gateway resolution with automatic failover
+    const candidates = [];
+    if (HUB.config.gateway_url && !HUB.config.gateway_url.includes('onrender.com')) {
+      candidates.push(HUB.config.gateway_url.replace(/\/+$/, ''));
     }
+    // Always prioritize local Mac Mini gateway (100% active 24x7 on port 3000)
+    candidates.push('http://localhost:3001');
+    if (HUB.config.gateway_url && HUB.config.gateway_url.includes('onrender.com')) {
+      candidates.push(HUB.config.gateway_url.replace(/\/+$/, ''));
+    }
+    const uniqueCandidates = [...new Set(candidates)];
+
+    let lastError = null;
+    for (const gwUrl of uniqueCandidates) {
+      try {
+        const endpoint = gwUrl + '/send-message';
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            to: targetPhone,
+            message: text,
+            isGroup: !!isGroup
+          })
+        });
+
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          logEntry.status = 'sent';
+          logEntry.gateway_used = gwUrl;
+          logEntry.api_response = data;
+          appendLocalLog(logEntry);
+          try { if (window.sb) await sb.from('whatsapp_log').insert(logEntry); } catch (e) {}
+
+          console.log(`✅ [WhatsApp Hub via ${gwUrl}] Dispatched successfully to:`, targetPhone);
+          if (window.fsn) fsn.success('WhatsApp Sent', `Delivered to ${targetPhone}`);
+          return { ok: true, data };
+        } else {
+          lastError = new Error(data.error || 'Gateway returned status ' + res.status);
+        }
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    logEntry.status = 'failed';
+    logEntry.error_message = lastError ? lastError.message : 'All gateways unreachable';
+    appendLocalLog(logEntry);
+    try { if (window.sb) await sb.from('whatsapp_log').insert(logEntry); } catch (e) {}
+
+    console.warn('❌ [WhatsApp Hub] All gateways failed:', lastError?.message);
+    if (window.fsn) fsn.warn('WhatsApp Gateway Notice', `Could not reach WhatsApp Gateway. Error: ${lastError?.message}`);
+    return { ok: false, error: lastError?.message };
   }
 
   // ─── GLOBAL AUTOMATION TRIGGERS ───
@@ -488,12 +584,12 @@
     }
     await loadConfig();
 
-    if (!HUB.config.auto_send_enabled) {
+    if (HUB.config.auto_send_enabled !== true) {
       console.log('ℹ️ Master automation is PAUSED in WhatsApp Hub.');
       return;
     }
-    if (HUB.config.send_booking_group === false) {
-      console.log('ℹ️ Booking group alert toggle is OFF in WhatsApp Hub.');
+    if (HUB.config.send_booking_group !== true) {
+      console.log('ℹ️ Booking group alert toggle is OFF in WhatsApp Hub (must be explicitly true). Skipping.');
       return;
     }
 
@@ -545,21 +641,208 @@
 
   window._dispatchedInvestorAlerts = window._dispatchedInvestorAlerts || new Set();
 
-  // A1. Trigger New Booking Alert to Dedicated Property Investor Group
+  function normalizeGroupTargets(raw) {
+    if (!raw || raw === 'disabled' || raw === 'off' || raw === false) return [];
+    const arr = Array.isArray(raw) ? raw : String(raw).split(',');
+    const out = [];
+    const seen = new Set();
+    for (const item of arr) {
+      const t = String(item || '').trim();
+      if (!t || t === 'disabled' || t === 'off' || t === 'false') continue;
+      if (!seen.has(t)) {
+        seen.add(t);
+        out.push(t);
+      }
+    }
+    return out;
+  }
+
+  function resolveInvestorTargets(groupMap, roomId, roomNickname, whatsappGroupName, roomName) {
+    const map = groupMap || {};
+    const directVal = map[roomId];
+    if (directVal === 'disabled' || directVal === 'off' || directVal === false || directVal === '') {
+      return { disabled: true, targets: [] };
+    }
+    let raw = directVal;
+    if (!raw || normalizeGroupTargets(raw).length === 0) {
+      raw = map[roomNickname] || map[whatsappGroupName];
+    }
+    if (!raw || normalizeGroupTargets(raw).length === 0) {
+      for (const [key, gid] of Object.entries(map)) {
+        if (key && ((roomName && roomName.toLowerCase().includes(key.toLowerCase())) ||
+                    (roomNickname && roomNickname.toLowerCase().includes(key.toLowerCase())) ||
+                    (roomId && roomId.toLowerCase() === key.toLowerCase()))) {
+          raw = gid;
+          break;
+        }
+      }
+    }
+    if (raw === 'disabled' || raw === 'off' || raw === false || raw === '') {
+      return { disabled: true, targets: [] };
+    }
+    return { disabled: false, targets: normalizeGroupTargets(raw) };
+  }
+
+  function matchInvestorToWhatsAppGroups(investorName, investorPhone, waGroups) {
+    const cleanStr = (s) => String(s || '')
+      .toLowerCase()
+      .replace(/^(roost\s*(?:and|&)?\s*rest|roost)\s*[—\-–:]\s*/i, '')
+      .replace(/\b(mr|mrs|ms|dr|sahab|sb|bhai|bhaijaan|group|ji)\b/g, ' ')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+    const invClean = cleanStr(investorName);
+    const invTokens = invClean.split(/\s+/).filter(t => t.length >= 3);
+    const ownerPhones = new Set(['9807486555']);
+    const invDigits = String(investorPhone || '').replace(/\D/g, '').slice(-10);
+
+    const invGroupsOnly = (waGroups || []).filter(g => /^(roost)/i.test(g.subject || ''));
+    const pool = invGroupsOnly.length ? invGroupsOnly : (waGroups || []);
+
+    let bestScore = 0;
+    let bestGroup = null;
+    for (const g of pool) {
+      const subjClean = cleanStr(g.subject);
+      const subjTokens = subjClean.split(/\s+/).filter(t => t.length >= 2);
+      let score = 0;
+      if (invClean && subjClean === invClean) score += 100;
+      else if (invClean && (subjClean.includes(invClean) || invClean.includes(subjClean))) score += 60;
+      for (const tok of invTokens) {
+        if (subjTokens.includes(tok)) score += 25;
+        else if (subjClean.includes(tok)) score += 12;
+      }
+      // Prefer exact dedicated group over shared "Afzal & Hazi" if single token vs multi-token
+      if (score > 0 && subjTokens.length === invTokens.length) score += 10;
+      if (invDigits.length === 10 && !ownerPhones.has(invDigits) && Array.isArray(g.participants)) {
+        const hasMember = g.participants.some(p => String(p.phone || '').slice(-10) === invDigits);
+        if (hasMember) score += 45;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestGroup = g;
+      }
+    }
+    return bestScore >= 20 ? bestGroup : null;
+  }
+
+  window.syncInvestorGroupsFromTable = async function(showToast = false) {
+    try {
+      const client = window.sb || window.supabaseClient;
+      if (!client || !client.auth) return { ok: false, reason: 'no_supabase' };
+      const { data: sessData } = await client.auth.getSession();
+      if (!sessData || !sessData.session) return { ok: false, reason: 'not_authenticated' };
+
+      const gwUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
+      const [invRes, linkRes, roomRes, grpRes] = await Promise.all([
+        client.from('investors').select('investor_id, name, phone'),
+        client.from('investor_properties').select('investor_id, room_id, share_percent, is_active'),
+        client.from('rooms').select('room_id, unit_no, nickname, property_name, whatsapp_group_name').order('room_id'),
+        fetch(gwUrl + '/groups?participants=1').then(r => r.json()).catch(() => ({ ok: false, groups: [] }))
+      ]);
+
+      if (invRes.error || linkRes.error) {
+        return { ok: false, reason: invRes.error?.message || linkRes.error?.message || 'query_failed' };
+      }
+
+      const invById = {};
+      (invRes.data || []).forEach(i => { invById[i.investor_id] = i; });
+      const waGroups = grpRes?.groups || [];
+      const groupById = {};
+      waGroups.forEach(g => { groupById[g.id] = g; });
+
+      const activeLinksByRoom = {};
+      (linkRes.data || []).forEach(l => {
+        if (l.is_active === false) return;
+        if (!activeLinksByRoom[l.room_id]) activeLinksByRoom[l.room_id] = [];
+        activeLinksByRoom[l.room_id].push(l);
+      });
+
+      HUB.config = HUB.config || { ...DEFAULT_WA_CONFIG };
+      HUB.config.investor_groups = HUB.config.investor_groups || {};
+      const syncPreview = [];
+
+      for (const r of (roomRes.data || [])) {
+        const links = activeLinksByRoom[r.room_id] || [];
+        const matchedGroupIds = [];
+        const invDetails = [];
+
+        for (const l of links) {
+          const inv = invById[l.investor_id];
+          if (!inv) continue;
+          const matched = matchInvestorToWhatsAppGroups(inv.name, inv.phone, waGroups);
+          if (matched && !matchedGroupIds.includes(matched.id)) {
+            matchedGroupIds.push(matched.id);
+          }
+          invDetails.push({
+            investor_id: l.investor_id,
+            name: inv.name,
+            share_percent: l.share_percent || 0,
+            groupId: matched?.id || null,
+            groupSubject: matched?.subject || null
+          });
+        }
+
+        if (matchedGroupIds.length === 0 && r.whatsapp_group_name) {
+          const roomGrp = waGroups.find(g => (g.subject || '').trim().toLowerCase() === r.whatsapp_group_name.trim().toLowerCase());
+          if (roomGrp && !matchedGroupIds.includes(roomGrp.id)) matchedGroupIds.push(roomGrp.id);
+        }
+
+        const curVal = HUB.config.investor_groups[r.room_id];
+        const isDisabled = (curVal === 'disabled' || curVal === 'off' || curVal === false);
+        if (!isDisabled && matchedGroupIds.length > 0) {
+          HUB.config.investor_groups[r.room_id] = matchedGroupIds.length === 1 ? matchedGroupIds[0] : matchedGroupIds;
+          if (r.nickname) HUB.config.investor_groups[r.nickname] = HUB.config.investor_groups[r.room_id];
+        }
+
+        const effectiveTargets = isDisabled ? [] : (matchedGroupIds.length ? matchedGroupIds : normalizeGroupTargets(curVal));
+        syncPreview.push({
+          room_id: r.room_id,
+          nickname: r.nickname || r.property_name || r.room_id,
+          unit_no: r.unit_no || '',
+          disabled: isDisabled,
+          investors: invDetails,
+          groups: effectiveTargets.map(gid => ({ id: gid, subject: groupById[gid]?.subject || r.whatsapp_group_name || gid }))
+        });
+      }
+
+      HUB.config.investor_table_sync = syncPreview;
+      await saveCloudAndLocalConfig(HUB.config);
+
+      const el = document.getElementById('hubBody');
+      if (el && HUB.activeTab === 'settings') el.innerHTML = renderSettingsTab();
+      if (showToast && window.fsn?.toast) {
+        const linkedProps = syncPreview.filter(x => x.investors.length > 0).length;
+        fsn.toast(`🔄 Synced ${linkedProps} properties from Investor Table!`);
+      }
+      return { ok: true, count: syncPreview.length, preview: syncPreview };
+    } catch (err) {
+      console.warn('syncInvestorGroupsFromTable error:', err);
+      return { ok: false, reason: err.message };
+    }
+  };
+
+  // A1. Trigger New Booking Alert to Dedicated Property Investor Group(s)
   window.triggerInvestorBookingAlert = async function(b) {
     if (!b) return;
-    if (b.booking_id && window._dispatchedInvestorAlerts.has(b.booking_id)) {
-      console.log('ℹ️ Investor booking alert already dispatched for:', b.booking_id);
+    const bidStr = String(b.booking_id || '');
+    const gnameStr = String(b.guest_name || '');
+    if (bidStr.startsWith('BLK_') || b.booking_mode === 'Offline-Blocked' || /blocked/i.test(gnameStr) || gnameStr.includes('🔒') || b.is_cancelled || b.verification_status === 'rejected' || b.is_review_booking || b.show_to_investor === false) {
       return;
     }
+    try {
+      const istToday = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const ciOnly = String(b.check_in || '').slice(0, 10);
+      if (ciOnly && istToday && ciOnly < istToday) {
+        return; // Never send investor alerts for past/backdated bookings
+      }
+    } catch (e) {}
     await loadConfig();
 
-    if (!HUB.config.auto_send_enabled) {
+    if (HUB.config.auto_send_enabled !== true) {
       console.log('ℹ️ Master automation is PAUSED in WhatsApp Hub.');
       return;
     }
-    if (HUB.config.send_investor_booking === false) {
-      console.log('ℹ️ Investor booking alert toggle is OFF in WhatsApp Hub.');
+    if (HUB.config.send_investor_booking !== true) {
+      console.log('ℹ️ Investor booking alert toggle is OFF in WhatsApp Hub (must be explicitly true). Skipping.');
       return;
     }
 
@@ -578,7 +861,7 @@
 
     let propDisplay = '';
     if (roomNickname && unitNo) {
-      propDisplay = `${roomNickname} (${unitNo})`;
+      propDisplay = roomNickname.toLowerCase().includes(unitNo.toLowerCase()) ? roomNickname : `${roomNickname} (${unitNo})`;
     } else if (b.room_name) {
       propDisplay = b.room_name;
     } else if (roomNickname) {
@@ -588,37 +871,24 @@
     }
 
     const groupMap = HUB.config.investor_groups || {};
+    const resolved = resolveInvestorTargets(groupMap, roomId, roomNickname, b.rooms?.whatsapp_group_name, b.room_name);
 
-    // Match target: Room ID -> Room Nickname -> DB Group Name
-    let target = groupMap[roomId] ||
-                 groupMap[roomNickname] ||
-                 groupMap[b.rooms?.whatsapp_group_name] ||
-                 groupMap[b.rooms?.nickname];
-
-    if (!target) {
-      for (const [key, gid] of Object.entries(groupMap)) {
-        if (key && ((b.room_name && b.room_name.toLowerCase().includes(key.toLowerCase())) ||
-                    (roomNickname && roomNickname.toLowerCase().includes(key.toLowerCase())) ||
-                    (roomId && roomId.toLowerCase() === key.toLowerCase()))) {
-          target = gid;
-          break;
-        }
-      }
+    if (resolved.disabled) {
+      console.log('ℹ️ Investor alerts explicitly DISABLED by user for property:', propDisplay);
+      return { ok: false, reason: 'disabled_for_this_property' };
     }
 
-    // Special fallback for Yellow House / Villas / 1BHK Luxe Haven (Roost & Rest Owners Group)
-    if (!target && (roomId === 'VIL-105' || roomId === 'LUL-101' || roomId === 'LUL-402' || propDisplay.toLowerCase().includes('yellow') || propDisplay.toLowerCase().includes('luxe haven') || propDisplay.toLowerCase().includes('pink paradise') || propDisplay.toLowerCase().includes('velvet') || propDisplay.toLowerCase().includes('green forest') || roomId.startsWith('VIL-'))) {
-      target = '120363427551867491@g.us';
-    }
-
-    if (!target) {
+    if (!resolved.targets.length) {
       console.warn('⚠️ No Investor Group mapped for property:', roomId, propDisplay);
       return { ok: false, reason: 'no_investor_group_mapped' };
     }
 
-    if (b.booking_id) window._dispatchedInvestorAlerts.add(b.booking_id);
+    const pendingTargets = resolved.targets.filter(t => !b.booking_id || !window._dispatchedInvestorAlerts.has(`${b.booking_id}::${t}`));
+    if (!pendingTargets.length) {
+      console.log('ℹ️ Investor booking alert already dispatched for:', b.booking_id);
+      return;
+    }
 
-    const isGroup = String(target).includes('@g.us');
     const nights = (b.check_in && b.check_out && window.calcNights) ? calcNights(b.check_in, b.check_out) : 1;
     const tot = b.total_amount || 0;
 
@@ -640,55 +910,55 @@
 
     const ciDate = fmtD(b.check_in);
     const coDate = fmtD(b.check_out);
-    const ciTime = b.check_in_time || '14:00';
-    const coTime = b.check_out_time || '11:00';
+    const todayLabel = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
-    let bookingMode = b.booking_mode || 'Offline (Direct)';
-    if (bookingMode.toLowerCase() === 'direct' || bookingMode.toLowerCase() === 'offline') {
-      bookingMode = 'Offline (Direct)';
-    }
-
+    const guestName = (b.guest_name || 'Guest').trim();
     const text =
-`Booking Update
+`📌 *Booking Update (${todayLabel})*
+🏠 *Property:* ${propDisplay}
+👤 *Guest Name:* ${guestName}
+📅 *Check-in Date:* ${ciDate}
+📅 *Check-out Date:* ${coDate} (${nights}N)
+💰 *Total Booking Amount:* ₹${tot.toLocaleString('en-IN')}
 
-Property: ${propDisplay}
-Booking: ${bookingMode}
-Check-in: ${ciDate}, ${ciTime}
-Check-out: ${coDate}, ${coTime}
-Nights: ${nights}
-Amount: ₹${tot.toLocaleString('en-IN')}
+_Roost And Rest Stays_`;
 
-Roost And Rest Stays Property Management`;
-
-    return await dispatchWhatsAppMessage({
-      to: target,
-      isGroup: isGroup,
-      text: text,
-      type: 'new_booking_investor',
-      bookingId: b.booking_id,
-      guestName: 'Investor Alert'
-    });
+    let lastRes = null;
+    for (const target of pendingTargets) {
+      if (b.booking_id) window._dispatchedInvestorAlerts.add(`${b.booking_id}::${target}`);
+      lastRes = await dispatchWhatsAppMessage({
+        to: target,
+        isGroup: String(target).includes('@g.us'),
+        text: text,
+        type: 'new_booking_investor',
+        bookingId: b.booking_id,
+        guestName: 'Investor Alert'
+      });
+    }
+    return lastRes;
   };
 
   window._dispatchedBkPasses = window._dispatchedBkPasses || new Set();
 
   // A2. Trigger Direct Booking Confirmation Pass to Guest Mobile
   window.triggerGuestBookingPass = async function(b) {
-    if (!b || !b.phone) return;
+    console.log('📱 [triggerGuestBookingPass] Invoked with booking payload:', b);
+    if (!b || !b.phone) {
+      console.warn('⚠️ [triggerGuestBookingPass] Missing booking object or phone:', b);
+      return;
+    }
     if (b.booking_id && window._dispatchedBkPasses.has(b.booking_id)) {
       console.log('ℹ️ Guest booking pass already dispatched for:', b.booking_id);
       return;
     }
-    if (b.booking_id) window._dispatchedBkPasses.add(b.booking_id);
 
     await loadConfig();
-    const isMasterOn = HUB.config.auto_send_enabled !== false;
-    if (!isMasterOn) {
-      console.log('ℹ️ Master automation is PAUSED in WhatsApp Hub.');
+    if (HUB.config.auto_send_enabled !== true) {
+      console.log('ℹ️ Master automation is PAUSED in WhatsApp Hub. Skipping guest pass.');
       return;
     }
-    if (HUB.config.send_welcome === false) {
-      console.log('ℹ️ Guest booking pass toggle is OFF in WhatsApp Hub.');
+    if (HUB.config.send_welcome !== true) {
+      console.log('ℹ️ Guest booking pass toggle is OFF in WhatsApp Hub (must be explicitly true). Skipping.');
       return;
     }
 
@@ -701,6 +971,17 @@ Roost And Rest Stays Property Management`;
     }
 
     if (!text) {
+      // Resolve Google Maps link from room data or fallback
+      let mapLink = b.rooms?.map_link || b.map_link || '';
+      if (!mapLink && b.room_id && window.sb) {
+        try {
+          const { data: rm } = await window.sb.from('rooms').select('map_link').eq('room_id', b.room_id).maybeSingle();
+          if (rm?.map_link) mapLink = rm.map_link;
+        } catch(e) {}
+      }
+      if (!mapLink) { mapLink = ''; }
+
+      const mapSection = mapLink ? `📍 *Google Maps Location:*\n${mapLink}\n\n` : '';
       const roomName = b.rooms?.nickname || b.rooms?.unit_no || b.room_name || b.room_id || 'Apartment';
       const guest = b.guest_name || 'Guest';
       const fmtD = (dt) => {
@@ -708,6 +989,7 @@ Roost And Rest Stays Property Management`;
         try { return new Date(dt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); }
         catch(e) { return dt; }
       };
+      const advStr = b.advance ? `💳 *Advance Paid:* ₹${Number(b.advance).toLocaleString('en-IN')}\n` : '';
       text =
         `🎉 *BOOKING CONFIRMED — ROOST AND REST STAYS*\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
@@ -716,17 +998,21 @@ Roost And Rest Stays Property Management`;
         `🏠 *Property:* ${roomName}\n` +
         `📅 *Check-in:* ${fmtD(b.check_in)} (From 02:00 PM)\n` +
         `📅 *Check-out:* ${fmtD(b.check_out)} (By 11:00 AM)\n` +
-        `💰 *Total Amount:* ₹${(b.total_amount || 0).toLocaleString('en-IN')}\n\n` +
-        `👤 *Manager:* Anwar Ahmad (9807486555)\n\n` +
+        `💰 *Total Amount:* ₹${(b.total_amount || 0).toLocaleString('en-IN')}\n` +
+        advStr +
+        `\n` +
+        mapSection +
+        `👤 *Manager:* Mr. Anwar Ahmad (9807486555)\n\n` +
         `*Contact*\n` +
         `If you need anything, message me anytime or call directly\n` +
-        `📞Mr Anwar khan 9807486555\n` +
+        `📞 Mr. Anwar Ahmad: 9807486555\n` +
         `Happy to help whenever you need.\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
-        `_Roost And Rest Stays Luxury Stays_`;
+        `_Roost And Rest Stays_`;
     }
 
-    return await dispatchWhatsAppMessage({
+    console.log('📤 [triggerGuestBookingPass] Dispatching pass to:', b.phone);
+    const res = await dispatchWhatsAppMessage({
       to: b.phone,
       isGroup: false,
       text: text,
@@ -734,6 +1020,11 @@ Roost And Rest Stays Property Management`;
       bookingId: b.booking_id,
       guestName: b.guest_name || 'Guest'
     });
+    console.log('📬 [triggerGuestBookingPass] Result:', res);
+    if (res && res.ok && b.booking_id) {
+      window._dispatchedBkPasses.add(b.booking_id);
+    }
+    return res;
   };
 
   // B. Trigger Housekeeping Checkout Alert to Staff Group
@@ -814,7 +1105,7 @@ Roost And Rest Stays Property Management`;
     const btn = document.getElementById('testGatewayBtn');
     if (btn) { btn.disabled = true; btn.innerText = '⏳ Testing Connection...'; }
 
-    const url = (document.getElementById('cfgGatewayUrl')?.value || HUB.config.gateway_url || 'http://localhost:3000').replace(/\/+$/, '');
+    const url = (document.getElementById('cfgGatewayUrl')?.value || HUB.config.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
     const resultDiv = document.getElementById('gatewayTestResult');
 
     try {
@@ -836,7 +1127,7 @@ Roost And Rest Stays Property Management`;
                 <div style="font-weight:700;margin-bottom:4px;color:#334155;">Available WhatsApp Groups (Click to copy ID):</div>
                 ${gData.groups.map(g => `
                   <div style="padding:4px;border-bottom:1px solid #F1F5F9;cursor:pointer;" onclick="navigator.clipboard.writeText('${g.id}');if(window.fsn)fsn.toast('Copied: ${g.id}');" title="Click to copy Group ID">
-                    👥 <b>${g.subject}</b> — <code style="color:#92400E;">${g.id}</code>
+                    👥 <b>${g.subject}</b> — <code style="color:#0284C7;">${g.id}</code>
                   </div>
                 `).join('')}
               </div>
@@ -921,7 +1212,7 @@ Roost And Rest Stays Property Management`;
     const body = document.getElementById('waQrModalBody');
     if (!body) return;
 
-    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3000').replace(/\/+$/, '');
+    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
     try {
       const res = await fetch(gatewayUrl + '/qr-data');
       const data = await res.json();
@@ -996,7 +1287,7 @@ Roost And Rest Stays Property Management`;
 
   function startGlobalQrPolling() {
     if (_qrPollInterval) return;
-    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3000').replace(/\/+$/, '');
+    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
     _qrPollInterval = setInterval(async () => {
       try {
         const res = await fetch(gatewayUrl + '/qr-data');
@@ -1042,7 +1333,7 @@ Roost And Rest Stays Property Management`;
     if (body) body.innerHTML = loadingHtml;
     if (container) container.innerHTML = loadingHtml;
 
-    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3000').replace(/\/+$/, '');
+    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
     try {
       await fetch(gatewayUrl + '/logout', { method: 'POST' });
     } catch(e) {}
@@ -1105,7 +1396,7 @@ Roost And Rest Stays Property Management`;
     const container = document.getElementById('hubDeviceViewContent');
     if (!container) return;
 
-    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3000').replace(/\/+$/, '');
+    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
     try {
       const res = await fetch(gatewayUrl + '/qr-data');
       const data = await res.json();
@@ -1166,7 +1457,7 @@ Roost And Rest Stays Property Management`;
             <div style="margin-top:12px;border-top:1px dashed #FECDD3;padding-top:10px;">
               <label style="font-size:11px;font-weight:700;display:block;margin-bottom:4px;color:#64748B;">🌐 Or Custom Cloud / Tunnel URL (24/7):</label>
               <div style="display:flex;gap:6px;">
-                <input id="quickCustomGwUrl" type="text" placeholder="https://your-bot.onrender.com" value="${gatewayUrl}" style="flex:1;padding:7px 10px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;">
+                <input id="quickCustomGwUrl" type="text" placeholder="http://localhost:3001" value="${gatewayUrl}" style="flex:1;padding:7px 10px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;">
                 <button onclick="window.setQuickGatewayUrl(document.getElementById('quickCustomGwUrl').value)" style="background:#2563EB;color:#fff;border:none;padding:7px 14px;border-radius:6px;font-weight:700;font-size:12px;cursor:pointer;">
                   Connect
                 </button>
@@ -1231,7 +1522,7 @@ Roost And Rest Stays Property Management`;
     const badge = document.getElementById('hubSenderHeaderBadge');
     if (!badge) return;
 
-    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3000').replace(/\/+$/, '');
+    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
     try {
       const res = await fetch(gatewayUrl + '/status');
       const data = await res.json();
@@ -1373,7 +1664,7 @@ Roost And Rest Stays Property Management`;
     const badgeEl = document.getElementById('aiChatTotalBadge');
     if (!listEl) return;
 
-    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3000').replace(/\/+$/, '');
+    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
     try {
       const res = await fetch(gatewayUrl + '/api/chats');
       const data = await res.json();
@@ -1388,7 +1679,7 @@ Roost And Rest Stays Property Management`;
         listEl.innerHTML = `
           <div style="text-align:center;padding:24px 12px;color:#DC2626;font-size:12px;">
             ⚠️ Gateway Offline or Disconnected.<br>
-            <span style="color:#64748B;font-size:11px;">Make sure WhatsApp Bot is running on http://localhost:3000.</span>
+            <span style="color:#64748B;font-size:11px;">Make sure WhatsApp Bot is running on http://localhost:3001.</span>
             <div style="margin-top:10px;">
               <button onclick="setHubTab('device')" class="btn-sm" style="background:#0F172A;color:#fff;">📱 Link Device / Scan QR</button>
             </div>
@@ -1470,7 +1761,7 @@ Roost And Rest Stays Property Management`;
     const pane = document.getElementById('aiChatMainPane');
     if (!pane || !_selectedChatPhone) return;
 
-    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3000').replace(/\/+$/, '');
+    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
     try {
       const res = await fetch(`${gatewayUrl}/api/chat/${_selectedChatPhone}`);
       const data = await res.json();
@@ -1540,7 +1831,7 @@ Roost And Rest Stays Property Management`;
           </form>
           <div style="font-size:11px;color:#64748B;margin-top:6px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px;">
             <span>💡 Click <b>AI Mode: ON</b> above anytime to let AI handle guest questions.</span>
-            <a href="https://wa.me/${chat.phone}" target="_blank" style="color:#92400E;text-decoration:none;font-weight:600;">Open WhatsApp App ↗</a>
+            <a href="https://wa.me/${chat.phone}" target="_blank" style="color:#0284C7;text-decoration:none;font-weight:600;">Open WhatsApp App ↗</a>
           </div>
         </div>
       `;
@@ -1556,7 +1847,7 @@ Roost And Rest Stays Property Management`;
 
   window.toggleChatMode = async function(phone, currentMode) {
     const newMode = currentMode === 'human' ? 'ai' : 'human';
-    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3000').replace(/\/+$/, '');
+    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
     try {
       const res = await fetch(`${gatewayUrl}/api/chat/mode`, {
         method: 'POST',
@@ -1580,7 +1871,7 @@ Roost And Rest Stays Property Management`;
     if (!input || !input.value.trim()) return;
 
     const message = input.value.trim();
-    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3000').replace(/\/+$/, '');
+    const gatewayUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
 
     try {
       if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
@@ -1645,9 +1936,12 @@ Roost And Rest Stays Property Management`;
               Zero-cost automated alerts for Booking Groups, Cleaning Staff, Investor Groups & Guests
             </p>
           </div>
-          <div class="hub-header-actions">
+          <div class="hub-header-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <button onclick="setHubTab('device')" style="background:#2563EB;color:#fff;padding:9px 16px;border:none;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(37,99,235,0.25);">
               📱 Link WhatsApp / Scan QR
+            </button>
+            <button onclick="window.toggleAiAutoReply()" style="background:${c.ai_auto_reply_enabled === true ? '#DC2626' : '#16A34A'};color:#fff;padding:9px 16px;border:none;border-radius:8px;font-weight:800;font-size:13px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.15);display:inline-flex;align-items:center;gap:6px;" title="Guest incoming WhatsApp message par AI greeting menu ON / OFF karein">
+              <span>🤖</span> ${c.ai_auto_reply_enabled === true ? '🛑 Turn OFF AI Auto-Reply' : '▶️ Turn ON AI Auto-Reply'}
             </button>
             <button onclick="toggleAutoSend()" style="background:${enabled ? '#DC2626' : '#16A34A'};color:#fff;padding:9px 18px;border:none;border-radius:8px;font-weight:800;font-size:13px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.15);">
               ${enabled ? '⏸ Pause Master Automation' : '▶️ Resume Master Automation'}
@@ -1679,14 +1973,36 @@ Roost And Rest Stays Property Management`;
                 </button>
               </div>
             </div>
+            <div class="hub-stat-tile" style="border-left:1.5px solid #E2E8F0;padding-left:12px;">
+              <div class="hub-stat-label">AI GUEST AUTO-REPLY</div>
+              <div class="hub-stat-val" style="margin-top:3px;">
+                <button onclick="window.toggleAiAutoReply()" style="
+                  background:${c.ai_auto_reply_enabled === true ? '#DCFCE7' : '#FEE2E2'};
+                  color:${c.ai_auto_reply_enabled === true ? '#15803D' : '#991B1B'};
+                  border:1.5px solid ${c.ai_auto_reply_enabled === true ? '#86EFAC' : '#FCA5A5'};
+                  padding:5px 12px;
+                  border-radius:20px;
+                  font-size:12px;
+                  font-weight:800;
+                  cursor:pointer;
+                  display:inline-flex;
+                  align-items:center;
+                  gap:6px;
+                  box-shadow:0 1px 3px rgba(0,0,0,0.06);
+                " title="Toggle AI Greeting & Menu Auto-Reply ON / OFF">
+                  ${c.ai_auto_reply_enabled === true ? '🤖 AI AUTO-REPLY ON' : '🛑 AI AUTO-REPLY OFF'}
+                </button>
+              </div>
+            </div>
             <div class="hub-stat-tile">
               <div class="hub-stat-label">ACTIVE SUB-AUTOMATIONS</div>
               <div class="hub-stat-val" style="color:#15803D;font-size:12.5px;font-weight:700;margin-top:5px;line-height:1.3;">
                 ${
                   [
-                    c.send_welcome !== false ? '🔑 Guest Pass' : null,
-                    c.send_booking_group !== false ? '📒 Booking Group' : null,
-                    c.send_investor_booking !== false ? '💼 Investor' : null
+                    c.ai_auto_reply_enabled === true ? '🤖 AI Auto-Reply' : null,
+                    c.send_welcome === true ? '🔑 Guest Pass' : null,
+                    c.send_booking_group === true ? '📒 Booking Group' : null,
+                    c.send_investor_booking === true ? '💼 Investor' : null
                   ].filter(Boolean).join(' • ') || 'None Active'
                 }
               </div>
@@ -1708,20 +2024,17 @@ Roost And Rest Stays Property Management`;
           </div>
         </div>
 
-        <!-- Scrollable Navigation Tabs -->
+        <!-- Navigation Tabs: Essential 3 Tabs (No Duplicates) -->
         <div class="hub-tabs-scroller" id="hubTabsScroller">
           ${[
-            { key: 'ai-chat', label: '🤖 AI Agent & Live Chat' },
-            { key: 'device', label: '📱 Link WhatsApp / Scan QR' },
-            { key: 'auto', label: '🎯 Controls & Triggers' },
-            { key: 'settings', label: '⚙️ Settings & Group IDs' },
-            { key: 'scheduled', label: '⏰ Scheduled (' + HUB.scheduled.length + ')' },
-            { key: 'log', label: '📋 Message Log' },
-            { key: 'templates', label: '📝 Templates' }
+            { key: 'settings', label: '⚙️ WhatsApp Automation & Groups' },
+            { key: 'device', label: '📱 Link WhatsApp / QR Setting' },
+            { key: 'log', label: '📊 Message Delivery Logs' }
           ].map(t => {
             const active = HUB.activeTab === t.key;
             return `<button class="hub-tab-pill ${active ? 'active' : ''}" data-tab="${t.key}" onclick="setHubTab('${t.key}')">${t.label}</button>`;
           }).join('')}
+          <button class="hub-tab-pill" style="background:#16A34A;color:#fff;border-color:#16A34A;font-weight:800;" onclick="window.openInvestorPreviewModal()">👁️ Investor Preview (Review Before Send)</button>
         </div>
 
         <div id="hubBody"></div>
@@ -1737,13 +2050,9 @@ Roost And Rest Stays Property Management`;
     const el = document.getElementById('hubBody');
     if (!el) return;
 
-    if (HUB.activeTab === 'ai-chat') renderAiChatTab();
-    else if (HUB.activeTab === 'device') renderDeviceTab();
-    else if (HUB.activeTab === 'auto') el.innerHTML = renderOverviewTab();
-    else if (HUB.activeTab === 'settings') el.innerHTML = renderSettingsTab();
-    else if (HUB.activeTab === 'scheduled') el.innerHTML = renderScheduledTab();
+    if (HUB.activeTab === 'device') renderDeviceTab();
     else if (HUB.activeTab === 'log') el.innerHTML = renderLogTab();
-    else if (HUB.activeTab === 'templates') el.innerHTML = renderTemplatesTab();
+    else el.innerHTML = renderSettingsTab();
   }
 
   function renderOverviewTab() {
@@ -1761,12 +2070,37 @@ Roost And Rest Stays Property Management`;
         </div>
 
         <div class="hub-trigger-grid">
+          <!-- 0. AI Guest Greeting & Menu Auto-Reply -->
+          <div style="border:1.5px solid ${c.ai_auto_reply_enabled === true ? '#86EFAC' : '#E2E8F0'};background:${c.ai_auto_reply_enabled === true ? '#F0FDF4' : '#F8FAFC'};border-radius:10px;padding:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="color:#0F172A;">🤖 AI Guest Greeting &amp; Auto-Reply</strong>
+              <button type="button" onclick="window.toggleAiAutoReply()" style="
+                border:1.5px solid ${c.ai_auto_reply_enabled === true ? '#86EFAC' : '#CBD5E1'};
+                background:${c.ai_auto_reply_enabled === true ? '#DCFCE7' : '#FFFFFF'};
+                color:${c.ai_auto_reply_enabled === true ? '#15803D' : '#64748B'};
+                font-weight:800;
+                font-size:11.5px;
+                padding:4px 10px;
+                border-radius:20px;
+                cursor:pointer;
+              ">
+                ${c.ai_auto_reply_enabled === true ? '🟢 ACTIVE (ON)' : '🛑 MUTED (OFF)'}
+              </button>
+            </div>
+            <p style="font-size:12px;color:#64748B;margin:6px 0 10px 0;">
+              Guest ke incoming WhatsApp message aate hi welcome menu greeting bhejta hai. Turn OFF par staff manually reply karega.
+            </p>
+            <div style="font-size:11px;color:#334155;background:rgba(0,0,0,0.04);padding:6px 8px;border-radius:6px;">
+              Status: <b>${c.ai_auto_reply_enabled === true ? 'Auto-Replying to incoming messages' : 'OFF — Muted (Staff handles replies manually)'}</b>
+            </div>
+          </div>
+
           <!-- 1. Direct Guest Booking Pass & GST Invoice -->
-          <div style="border:1.5px solid ${c.send_welcome ? '#86EFAC' : '#E2E8F0'};background:${c.send_welcome ? '#F0FDF4' : '#F8FAFC'};border-radius:10px;padding:14px;">
+          <div style="border:1.5px solid ${c.send_welcome === true ? '#86EFAC' : '#E2E8F0'};background:${c.send_welcome === true ? '#F0FDF4' : '#F8FAFC'};border-radius:10px;padding:14px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <strong style="color:#0F172A;">📱 Guest Booking Pass &amp; Invoice</strong>
-              <span class="badge ${c.send_welcome && enabled ? 'green' : 'yellow'}">
-                ${c.send_welcome && enabled ? 'Active' : 'Disabled'}
+              <span class="badge ${c.send_welcome === true && enabled ? 'green' : 'yellow'}">
+                ${c.send_welcome === true && enabled ? 'Active' : 'Disabled'}
               </span>
             </div>
             <p style="font-size:12px;color:#64748B;margin:6px 0 10px 0;">
@@ -1778,36 +2112,57 @@ Roost And Rest Stays Property Management`;
           </div>
 
           <!-- 2. Booking Alert to Booking Data Group -->
-          <div style="border:1.5px solid ${c.send_booking_group !== false ? '#86EFAC' : '#E2E8F0'};background:${c.send_booking_group !== false ? '#F0FDF4' : '#F8FAFC'};border-radius:10px;padding:14px;">
+          <div style="border:1.5px solid ${c.send_booking_group === true ? '#86EFAC' : '#E2E8F0'};background:${c.send_booking_group === true ? '#F0FDF4' : '#F8FAFC'};border-radius:10px;padding:14px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <strong style="color:#0F172A;">📒 Booking Data Group Alert</strong>
-              <span class="badge ${c.send_booking_group !== false && enabled ? 'green' : 'yellow'}">
-                ${c.send_booking_group !== false && enabled ? 'Active' : 'Disabled'}
+              <span class="badge ${c.send_booking_group === true && enabled ? 'green' : 'yellow'}">
+                ${c.send_booking_group === true && enabled ? 'Active' : 'Disabled'}
               </span>
             </div>
             <p style="font-size:12px;color:#64748B;margin:6px 0 10px 0;">
               Sends immediate booking summary to 📒Booking Data group when a booking is confirmed.
             </p>
             <div style="font-size:11px;color:#334155;background:rgba(0,0,0,0.04);padding:6px 8px;border-radius:6px;word-break:break-all;">
-              Target: <b>${c.booking_group_id ? escapeHtml(c.booking_group_id) : '<span style="color:#DC2626;">Manual Dispatch / Group Not Configured</span>'}</b>
+              Target: <b>${c.booking_group_id || 'Not Configured Yet'}</b>
             </div>
           </div>
 
           <!-- 3. Investor Booking Alert -->
-          <div style="border:1.5px solid ${c.send_investor_booking !== false ? '#86EFAC' : '#E2E8F0'};background:${c.send_investor_booking !== false ? '#F0FDF4' : '#F8FAFC'};border-radius:10px;padding:14px;">
+          <div style="border:1.5px solid ${c.send_investor_booking === true ? '#86EFAC' : '#E2E8F0'};background:${c.send_investor_booking === true ? '#F0FDF4' : '#F8FAFC'};border-radius:10px;padding:14px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <strong style="color:#0F172A;">💼 Investor Booking Alerts</strong>
-              <span class="badge ${c.send_investor_booking !== false && enabled ? 'green' : 'yellow'}">
-                ${c.send_investor_booking !== false && enabled ? 'Active' : 'Disabled'}
+              <span class="badge ${c.send_investor_booking === true && enabled ? 'green' : 'yellow'}">
+                ${c.send_investor_booking === true && enabled ? 'Active' : 'Disabled'}
               </span>
             </div>
             <p style="font-size:12px;color:#64748B;margin:6px 0 10px 0;">
-              Dispatches new booking details directly to that property's dedicated Investor WhatsApp Group.
+              Dispatches property booked details + total monthly bookings directly to that property's Investor WhatsApp Group.
             </p>
             <div style="font-size:11px;color:#334155;background:rgba(0,0,0,0.04);padding:6px 8px;border-radius:6px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
               <span>Mapped Groups: <b>${Object.keys(c.investor_groups || {}).length} properties/groups</b></span>
               <button type="button" class="btn-sm" style="background:#4F46E5;color:#fff;border:none;padding:5px 12px;border-radius:6px;font-weight:800;font-size:11px;cursor:pointer;" onclick="window.openInvestorBookingBroadcastModal()">
                 📢 Date-Range Dispatcher
+              </button>
+            </div>
+          </div>
+
+          <!-- 3b. Daily 1:00 PM Check-In (Caretaker + Maps) & 12:30 PM Reminder -->
+          <div style="border:1.5px solid ${c.send_daily_1pm_checkin !== false ? '#86EFAC' : '#E2E8F0'};background:${c.send_daily_1pm_checkin !== false ? '#F0FDF4' : '#F8FAFC'};border-radius:10px;padding:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="color:#0F172A;">🕐 1:00 PM Guest Pass &amp; Investor Auto-Send</strong>
+              <span class="badge ${c.send_daily_1pm_checkin !== false && enabled ? 'green' : 'yellow'}">
+                ${c.send_daily_1pm_checkin !== false && enabled ? 'Active @ 1 PM' : 'Disabled'}
+              </span>
+            </div>
+            <p style="font-size:12px;color:#64748B;margin:6px 0 10px 0;">
+              Har roz 1:00 PM par aaj ke Guests ko short Caretaker + Google Maps message aur Investors ko Today Booked + Monthly Total bhejta hai. 12:30 PM par Laptop ON reminder deta hai.
+            </p>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn-sm" style="background:#0F172A;color:#fff;border:none;padding:5px 10px;border-radius:6px;font-weight:800;font-size:11px;cursor:pointer;" onclick="window.triggerManual1PmDispatch()">
+                🚀 Send 1 PM Batch Now
+              </button>
+              <button type="button" class="btn-sm" style="background:#D97706;color:#fff;border:none;padding:5px 10px;border-radius:6px;font-weight:800;font-size:11px;cursor:pointer;" onclick="window.open1230GoogleCalendarReminder()">
+                ⏰ Set 12:30 PM Phone Alarm
               </button>
             </div>
           </div>
@@ -1900,7 +2255,7 @@ Roost And Rest Stays Property Management`;
     `;
   }
 
-  window.toggleHubSwitch = function(id, event) {
+  window.toggleHubSwitch = async function(id, event) {
     if (event && event.target && event.target.tagName === 'INPUT') return;
     const input = document.getElementById(id);
     if (!input) return;
@@ -1934,17 +2289,201 @@ Roost And Rest Stays Property Management`;
       knob.style.background = '#CBD5E1';
       thumb.style.left = '3px';
     }
+
+    // Instantly save state to HUB.config, localStorage & Supabase Cloud so it NEVER reverts!
+    HUB.config = HUB.config || {};
+    if (id === 'cfgAutoSend') HUB.config.auto_send_enabled = isChecked;
+    else if (id === 'cfgAiAutoReply') HUB.config.ai_auto_reply_enabled = isChecked;
+    else if (id === 'cfgSendWelcome') HUB.config.send_welcome = isChecked;
+    else if (id === 'cfgSendBookingGroup') HUB.config.send_booking_group = isChecked;
+    else if (id === 'cfgSendInvestorBooking') HUB.config.send_investor_booking = isChecked;
+    else if (id === 'cfgDaily1PmCheckin') HUB.config.send_daily_1pm_checkin = isChecked;
+    else if (id === 'cfgLaptopReminder1230') HUB.config.laptop_reminder_1230_enabled = isChecked;
+    else if (id === 'cfgSendInvestor') HUB.config.send_investor_reports = isChecked;
+    else if (id === 'cfgSendCheckout') HUB.config.send_checkout = isChecked;
+
+    await saveCloudAndLocalConfig(HUB.config);
+    updateHeaderSenderBadge();
+
+    const switchNames = {
+      cfgAutoSend: 'Master Automation',
+      cfgAiAutoReply: 'AI Guest Greeting',
+      cfgSendWelcome: 'Guest Booking Pass',
+      cfgSendBookingGroup: 'Booking Data Group Alert',
+      cfgSendInvestorBooking: 'Investor Booking Alert',
+      cfgDaily1PmCheckin: '1:00 PM Guest Check-in & Investor Auto-Send',
+      cfgLaptopReminder1230: '12:30 PM Laptop Reminder',
+      cfgSendInvestor: 'Investor Monthly Reports',
+      cfgSendCheckout: 'Checkout Review Message'
+    };
+    const sName = switchNames[id] || 'Automation Rule';
+    if (window.fsn?.toast) {
+      fsn.toast(`${sName}: ${isChecked ? '🟢 ON (Active)' : '⚪ OFF (Disabled)'}`);
+    }
+  };
+
+  const FALLBACK_ROOST_ROSTER = [
+    { key: 'RST-101', name: 'Awadh Abode (RST-101)', defaultGroup: '' },
+    { key: 'RST-102', name: 'Green Leaf Corner (RST-102)', defaultGroup: '' },
+    { key: 'RST-103', name: 'Moon Light House (RST-103)', defaultGroup: '' },
+    { key: 'RST-104', name: 'Palladium Loft (RST-104)', defaultGroup: '' },
+    { key: 'RST-105', name: 'Peaceful Nest (RST-105)', defaultGroup: '' },
+    { key: 'RST-106', name: 'The Awadh Retreat (RST-106)', defaultGroup: '' },
+    { key: 'RST-107', name: 'Comfort Corner (RST-107)', defaultGroup: '' },
+    { key: 'RST-108', name: 'The Cozy Corner (RST-108)', defaultGroup: '' },
+    { key: 'RST-109', name: 'The Eighteenth (RST-109)', defaultGroup: '' },
+    { key: 'RST-110', name: 'Family Fun Heaven (RST-110)', defaultGroup: '' },
+    { key: 'RST-111', name: 'The Grand Alcove (RST-111)', defaultGroup: '' },
+    { key: 'RST-112', name: 'The Luxe Haven (RST-112)', defaultGroup: '' },
+    { key: 'RST-113', name: 'The Monarch Suites (RST-113)', defaultGroup: '' },
+    { key: 'RST-114', name: 'The Nestora (RST-114)', defaultGroup: '' },
+    { key: 'RST-115', name: 'The Nivora Nest (RST-115)', defaultGroup: '' },
+    { key: 'RST-116', name: 'The Rustic Anjuman (RST-116)', defaultGroup: '' },
+    { key: 'RST-117', name: 'The Zenvana (RST-117)', defaultGroup: '' },
+    { key: 'RST-118', name: 'The Nawab House (RST-118)', defaultGroup: '' },
+    { key: 'RST-119', name: 'The Chill Zone (RST-119)', defaultGroup: '' },
+    { key: 'RST-120', name: 'The Crown Jewel (RST-120)', defaultGroup: '' },
+    { key: 'RST-121', name: 'The Farm Story (RST-121)', defaultGroup: '' },
+    { key: 'RST-122', name: 'The Mint (RST-122)', defaultGroup: '' },
+    { key: 'RST-123', name: 'The Saffron (RST-123)', defaultGroup: '' },
+    { key: 'RST-124', name: 'The Pearl (RST-124)', defaultGroup: '' },
+    { key: 'RST-125', name: 'The City Escape (RST-125)', defaultGroup: '' },
+    { key: 'RST-126', name: 'Anandam Farmhouse (RST-126)', defaultGroup: '' }
+  ];
+  const PROPERTY_ROSTER = (Array.isArray(window.UHHS_PROPERTIES) && window.UHHS_PROPERTIES.length)
+    ? window.UHHS_PROPERTIES.map(r => ({
+        key: r.room_id,
+        name: (r.nickname || r.property_name || r.room_id) + ' (' + r.room_id + ')',
+        defaultGroup: ''
+      }))
+    : FALLBACK_ROOST_ROSTER;
+
+  window.togglePropGroupRoute = function(key) {
+    HUB.config = HUB.config || {};
+    HUB.config.investor_groups = HUB.config.investor_groups || {};
+    const item = PROPERTY_ROSTER.find(p => p.key === key);
+    const defGroup = item ? item.defaultGroup : '';
+
+    const current = HUB.config.investor_groups[key];
+    const isCurrentlyDisabled = (current === 'disabled' || current === 'off' || current === '');
+
+    if (isCurrentlyDisabled) {
+      // Turn ON
+      HUB.config.investor_groups[key] = defGroup;
+    } else {
+      // Turn OFF
+      HUB.config.investor_groups[key] = 'disabled';
+    }
+
+    setLocalConfig(HUB.config);
+    const el = document.getElementById('hubBody');
+    if (el && HUB.activeTab === 'settings') el.innerHTML = renderSettingsTab();
+    if (window.fsn?.toast) {
+      fsn.toast(`${key}: Group alert is now ${isCurrentlyDisabled ? '🟢 ACTIVE' : '⚪ OFF'}`);
+    }
+  };
+
+  window.setAllPropertyAlerts = function(enable) {
+    HUB.config = HUB.config || {};
+    HUB.config.investor_groups = HUB.config.investor_groups || {};
+
+    PROPERTY_ROSTER.forEach(p => {
+      HUB.config.investor_groups[p.key] = enable ? p.defaultGroup : 'disabled';
+      // Also sync shorthand keys
+      const shortKey = p.name.split(' (')[0];
+      HUB.config.investor_groups[shortKey] = enable ? p.defaultGroup : 'disabled';
+    });
+
+    setLocalConfig(HUB.config);
+    const el = document.getElementById('hubBody');
+    if (el && HUB.activeTab === 'settings') el.innerHTML = renderSettingsTab();
+    if (window.fsn?.toast) {
+      fsn.toast(enable ? '🟢 All property group alerts ENABLED' : '⚪ All property group alerts SILENCED');
+    }
+  };
+
+  window.updatePropGroupTarget = function(key, val) {
+    HUB.config = HUB.config || {};
+    HUB.config.investor_groups = HUB.config.investor_groups || {};
+    const list = normalizeGroupTargets(val);
+    if (list.length > 1) HUB.config.investor_groups[key] = list;
+    else if (list.length === 1) HUB.config.investor_groups[key] = list[0];
+    else HUB.config.investor_groups[key] = val.trim();
+    setLocalConfig(HUB.config);
   };
 
   function renderSettingsTab() {
     const c = HUB.config || {};
     const groupsJson = JSON.stringify(c.investor_groups || {}, null, 2);
 
+    const invSyncRows = Array.isArray(c.investor_table_sync) && c.investor_table_sync.length
+      ? c.investor_table_sync.map(item => `
+          <tr style="border-bottom:1px solid #F1F5F9;">
+            <td style="padding:8px 10px;">
+              <div style="font-weight:700;color:#0F172A;font-size:12px;">${escapeHtml(item.nickname)}</div>
+              <div style="font-size:10.5px;color:#64748B;font-family:monospace;">${escapeHtml(item.room_id)}</div>
+            </td>
+            <td style="padding:8px 10px;font-size:11.5px;color:#334155;">
+              ${item.investors.length
+                ? item.investors.map(i => `<div>👤 <b>${escapeHtml(i.name)}</b> <span style="color:#64748B;">(${i.share_percent}%)</span></div>`).join('')
+                : '<span style="color:#94A3B8;">No linked investor</span>'}
+            </td>
+            <td style="padding:8px 10px;font-size:11px;color:#0F172A;">
+              ${item.disabled
+                ? '<span style="color:#DC2626;font-weight:700;">⚪ Disabled</span>'
+                : (item.groups.length
+                  ? item.groups.map(g => `<div style="font-weight:700;color:#15803D;">💬 ${escapeHtml(g.subject)}</div>`).join('')
+                  : '<span style="color:#D97706;">⚠️ No WhatsApp group matched</span>')}
+            </td>
+          </tr>
+        `).join('')
+      : `<tr><td colspan="3" style="padding:14px;text-align:center;color:#64748B;font-size:12px;">Click <b>🔄 Sync Investor Table → Groups</b> to pull co-investors &amp; multi-property links from Supabase.</td></tr>`;
+
+    const propRows = PROPERTY_ROSTER.map(p => {
+      const map = c.investor_groups || {};
+      const current = map[p.key] !== undefined ? map[p.key] : (map[p.name] !== undefined ? map[p.name] : p.defaultGroup);
+      const isEnabled = (current !== 'disabled' && current !== 'off' && current !== '' && current !== false);
+      const targetVal = isEnabled ? (Array.isArray(current) ? current.join(', ') : (current || p.defaultGroup)) : '';
+
+      return `
+        <tr style="border-bottom:1px solid #F1F5F9;transition:background 0.15s ease;">
+          <td style="padding:10px 12px;">
+            <div style="font-weight:700;color:#0F172A;font-size:12.5px;">${escapeHtml(p.name)}</div>
+            <div style="font-size:11px;color:#94A3B8;font-family:monospace;">${escapeHtml(p.key)}</div>
+          </td>
+          <td style="padding:10px 12px;white-space:nowrap;">
+            <button type="button" onclick="togglePropGroupRoute('${p.key}')" style="
+              border:1.5px solid ${isEnabled ? '#86EFAC' : '#CBD5E1'};
+              background:${isEnabled ? '#DCFCE7' : '#F1F5F9'};
+              color:${isEnabled ? '#15803D' : '#64748B'};
+              font-weight:800;
+              font-size:11.5px;
+              padding:5px 12px;
+              border-radius:20px;
+              cursor:pointer;
+              transition:all 0.15s ease;
+            ">
+              ${isEnabled ? '🟢 ACTIVE (ON)' : '⚪ OFF (DISABLED)'}
+            </button>
+          </td>
+          <td style="padding:10px 12px;">
+            <input 
+              type="text" 
+              value="${escapeHtml(targetVal)}" 
+              placeholder="${isEnabled ? 'Group ID or Phone (e.g. 120363...@g.us)' : 'Alerts Disabled for this Property'}"
+              ${!isEnabled ? 'disabled style="width:100%;box-sizing:border-box;background:#F8FAFC;color:#94A3B8;border:1px solid #E2E8F0;border-radius:6px;padding:6px 10px;font-family:monospace;font-size:11.5px;"' : 'style="width:100%;box-sizing:border-box;background:#FFFFFF;color:#0F172A;border:1px solid #CBD5E1;border-radius:6px;padding:6px 10px;font-family:monospace;font-size:11.5px;"'}
+              onchange="updatePropGroupTarget('${p.key}', this.value)"
+            />
+          </td>
+        </tr>
+      `;
+    }).join('');
+
     return `
       <div class="card">
-        <h3 style="margin:0 0 4px 0;color:#0F172A;">⚙️ WhatsApp Gateway & Group Configuration</h3>
+        <h3 style="margin:0 0 4px 0;color:#0F172A;">⚡ WhatsApp Automation & Group Routing</h3>
         <p style="color:#64748B;font-size:12px;margin:0 0 16px 0;">
-          Configure master automation, sub-automation triggers, and WhatsApp connection.
+          Live switches for Guest passes, Booking Data group alert, Investor group routing, and gateway settings.
         </p>
 
         <!-- 1-Button Master Automation Switch -->
@@ -1960,22 +2499,40 @@ Roost And Rest Stays Property Management`;
         <h4 style="margin:0 0 10px 0;color:#0F172A;">🔘 Sub-Automations (Guest + Booking Group + Investor)</h4>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:18px;">
           ${renderSwitchCard({
+            id: 'cfgAiAutoReply',
+            checked: c.ai_auto_reply_enabled === true,
+            title: '🤖 AI Guest Greeting & Menu Auto-Reply',
+            subtitle: 'Guest ke incoming WhatsApp message aate hi automated menu greeting bhejta hai (Turn OFF to reply manually).'
+          })}
+          ${renderSwitchCard({
             id: 'cfgSendWelcome',
-            checked: c.send_welcome !== false,
+            checked: c.send_welcome === true,
             title: '🔑 Guest Booking Pass & Check-In Details',
             subtitle: 'New booking aate hi guest ke WhatsApp mobile par instant luxury pass bhejta hai.'
           })}
           ${renderSwitchCard({
             id: 'cfgSendBookingGroup',
-            checked: c.send_booking_group !== false,
+            checked: c.send_booking_group === true,
             title: '🛎️ 📒Booking Data Group Alert',
             subtitle: 'Booking confirm hote hi 📒Booking Data WhatsApp group me instant booking alert bhejta hai.'
           })}
           ${renderSwitchCard({
             id: 'cfgSendInvestorBooking',
-            checked: c.send_investor_booking !== false,
-            title: '💼 Investor Group Booking Alert',
-            subtitle: 'New booking confirm hote hi us property ke Investor WhatsApp group me alert bhejta hai.'
+            checked: c.send_investor_booking === true,
+            title: '💼 Investor & Owner Evening Report (7 PM & 11 PM)',
+            subtitle: 'Har roz shaam 7:00 PM aur raat 11:00 PM ke hisab se Investor & Owner messages prepare karta hai (Preview-First Lock active).'
+          })}
+          ${renderSwitchCard({
+            id: 'cfgDaily1PmCheckin',
+            checked: c.send_daily_1pm_checkin !== false,
+            title: '🕐 1:00 PM Daily Check-in (Caretaker + Maps)',
+            subtitle: 'Har roz 1:00 PM par aaj ke Guests ko short message me Caretaker details & Google Maps auto-send karta hai.'
+          })}
+          ${renderSwitchCard({
+            id: 'cfgLaptopReminder1230',
+            checked: c.laptop_reminder_1230_enabled !== false,
+            title: '⏰ 12:30 PM Laptop ON Reminder',
+            subtitle: '1:00 PM se 30 min pehle (12:30 PM) Mobile Screen & WhatsApp par Laptop ON karne ka alert deta hai.'
           })}
           ${renderSwitchCard({
             id: 'cfgSendInvestor',
@@ -1991,20 +2548,118 @@ Roost And Rest Stays Property Management`;
           })}
         </div>
 
-        <h4 style="margin:0 0 10px 0;color:#0F172A;">👥 WhatsApp Group Identifiers (@g.us)</h4>
-        <div style="font-size:12px;color:#64748B;margin-bottom:10px;">
-          Enter the unique Group ID (e.g. <code>120363425834560086@g.us</code>) or Phone Number to receive booking alerts.
+        <!-- 🕐 1:00 PM Dispatch & 12:30 PM Phone Screen Reminder Tools -->
+        <div style="margin-bottom:18px;background:#FFFBEB;padding:14px 16px;border-radius:12px;border:1.5px solid #FDE68A;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+            <div>
+              <strong style="font-size:13.5px;color:#92400E;">⏰ 12:30 PM Mobile Reminder &amp; 1:00 PM Auto-Dispatch Controls</strong>
+              <div style="font-size:11.5px;color:#78350F;margin-top:2px;">
+                Laptop band hone par bhi Mobile Screen par exact 12:30 PM alarm pane ke liye Google Calendar daily reminder add karein.
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" onclick="window.open1230GoogleCalendarReminder()" style="background:#D97706;color:#fff;border:none;padding:7px 12px;border-radius:8px;font-weight:800;font-size:11.5px;cursor:pointer;">
+                📅 Add 12:30 PM Daily Mobile Alarm
+              </button>
+              <button type="button" onclick="window.notifications?.requestPushPermission?.()" style="background:#4F46E5;color:#fff;border:none;padding:7px 12px;border-radius:8px;font-weight:800;font-size:11.5px;cursor:pointer;">
+                🔔 Enable Mobile Screen Alerts
+              </button>
+              <button type="button" id="btnPreview1Pm" onclick="window.openInvestorPreviewModal()" style="background:#16A34A;color:#fff;border:none;padding:7px 12px;border-radius:8px;font-weight:800;font-size:11.5px;cursor:pointer;">
+                👁️ Preview &amp; Send Investor Report
+              </button>
+              <button type="button" id="btnRun1PmNow" onclick="window.triggerManual1PmDispatch()" style="background:#0F172A;color:#fff;border:none;padding:7px 12px;border-radius:8px;font-weight:800;font-size:11.5px;cursor:pointer;">
+                🚀 Send Guest 1 PM Batch
+              </button>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <label style="font-size:12px;font-weight:700;color:#78350F;">📲 12:30 PM WhatsApp Reminder Number(s):</label>
+            <input type="text" id="cfgReminderPhones" value="${c.reminder_phones || '919807486555'}" placeholder="e.g. 919807486555" style="flex:1;min-width:200px;padding:6px 10px;border-radius:6px;border:1px solid #FCD34D;font-family:monospace;font-size:12px;background:#fff;" />
+          </div>
         </div>
 
-        <div class="form-group" style="margin-bottom:12px;">
-          <label style="font-weight:700;font-size:12.5px;display:block;margin-bottom:4px;">🛎️ Operations / Booking Group ID or Phone</label>
-          <input type="text" id="cfgBookingGroup" value="${c.booking_group_id || ''}" style="width:100%;box-sizing:border-box;font-family:monospace;" />
+        <h4 style="margin:0 0 10px 0;color:#0F172A;">👥 General Booking Group Identifier</h4>
+        <div class="form-group" style="margin-bottom:18px;background:#F8FAFC;padding:12px 14px;border-radius:10px;border:1px solid #E2E8F0;">
+          <label style="font-weight:700;font-size:12.5px;display:block;margin-bottom:4px;color:#0F172A;">
+            🛎️ Operations / 📒Booking Data Group ID or Phone
+          </label>
+          <input type="text" id="cfgBookingGroup" value="${c.booking_group_id || ''}" style="width:100%;box-sizing:border-box;font-family:monospace;padding:8px;border-radius:6px;border:1px solid #CBD5E1;" />
+          <div style="font-size:11.5px;color:#64748B;margin-top:4px;">
+            Target group receives immediate notification for every booking across all properties when "📒Booking Data Group Alert" toggle is ON.
+          </div>
         </div>
 
-        <div class="form-group" style="margin-bottom:16px;">
-          <label style="font-weight:700;font-size:12.5px;display:block;margin-bottom:4px;">📊 Investor Groups Mapping (JSON)</label>
-          <textarea id="cfgInvestorGroups" style="width:100%;box-sizing:border-box;height:110px;font-family:monospace;font-size:12px;">${groupsJson}</textarea>
+        <!-- 💼 Investor Table Synced Multi-Investor Routing -->
+        <div style="margin-bottom:20px;background:#F8FAFC;border:1.5px solid #CBD5E1;border-radius:12px;padding:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <div>
+              <h4 style="margin:0;color:#0F172A;font-size:14.5px;">💼 Investor Table → WhatsApp Group Mapping</h4>
+              <p style="margin:2px 0 0 0;font-size:12px;color:#64748B;">
+                Database ke <b>investors &amp; investor_properties</b> table se 1 ya multiple investors ko unke WhatsApp groups par route karta hai.
+              </p>
+            </div>
+            <button type="button" onclick="window.syncInvestorGroupsFromTable(true)" class="btn-sm" style="background:#4F46E5;color:#fff;border:none;padding:6px 14px;font-size:12px;font-weight:800;border-radius:8px;cursor:pointer;">
+              🔄 Sync Investor Table → Groups
+            </button>
+          </div>
+          <div style="max-height:280px;overflow-y:auto;border:1px solid #E2E8F0;border-radius:8px;background:#fff;">
+            <table style="width:100%;border-collapse:collapse;font-size:12px;">
+              <thead>
+                <tr style="background:#F1F5F9;border-bottom:1px solid #E2E8F0;text-align:left;color:#475569;font-size:11px;">
+                  <th style="padding:8px 10px;">PROPERTY</th>
+                  <th style="padding:8px 10px;">INVESTORS (DB TABLE)</th>
+                  <th style="padding:8px 10px;">WHATSAPP GROUP TARGETS</th>
+                </tr>
+              </thead>
+              <tbody>${invSyncRows}</tbody>
+            </table>
+          </div>
         </div>
+
+        <!-- 🏢 Interactive Property-Wise Group Routing -->
+        <div style="margin-bottom:20px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <div>
+              <h4 style="margin:0;color:#0F172A;font-size:14.5px;">🏢 Property-Wise WhatsApp Group Routing</h4>
+              <p style="margin:2px 0 0 0;font-size:12px;color:#64748B;">
+                Aap individual properties ke group alerts ko yahin se ek click me ON ya OFF kar sakte hain.
+              </p>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" onclick="setAllPropertyAlerts(true)" class="btn-sm" style="background:#ECFDF5;color:#15803D;border:1px solid #A7F3D0;padding:5px 12px;font-size:11.5px;font-weight:700;border-radius:6px;cursor:pointer;">
+                🟢 Enable All Properties
+              </button>
+              <button type="button" onclick="setAllPropertyAlerts(false)" class="btn-sm" style="background:#FEE2E2;color:#DC2626;border:1px solid #FCA5A5;padding:5px 12px;font-size:11.5px;font-weight:700;border-radius:6px;cursor:pointer;">
+                ⚪ Silence All Properties
+              </button>
+            </div>
+          </div>
+
+          <div style="max-height:360px;overflow-y:auto;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1.5px solid #E2E8F0;border-radius:10px;background:#fff;">
+            <table style="width:100%;min-width:480px;border-collapse:collapse;font-size:12px;">
+              <thead>
+                <tr style="background:#F8FAFC;border-bottom:1.5px solid #E2E8F0;text-align:left;color:#475569;font-size:11px;">
+                  <th style="padding:10px 12px;">HOMESTAY PROPERTY</th>
+                  <th style="padding:10px 12px;">STATUS</th>
+                  <th style="padding:10px 12px;">TARGET WHATSAPP GROUP / NUMBER</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${propRows}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Advanced JSON editor (collapsible) -->
+        <details style="margin-bottom:18px;border:1px solid #E2E8F0;border-radius:8px;padding:10px 14px;background:#F8FAFC;">
+          <summary style="font-size:12.5px;font-weight:700;color:#475569;cursor:pointer;">
+            🛠️ Advanced: Direct JSON Mapping Editor
+          </summary>
+          <div style="margin-top:10px;">
+            <textarea id="cfgInvestorGroups" style="width:100%;box-sizing:border-box;height:110px;font-family:monospace;font-size:12px;padding:8px;border-radius:6px;border:1px solid #CBD5E1;">${groupsJson}</textarea>
+          </div>
+        </details>
 
         <h4 style="margin:0 0 10px 0;color:#0F172A;">🛡️ Official Meta Cloud API (100% Free & Ban-Proof)</h4>
         <div style="font-size:12px;color:#64748B;margin-bottom:12px;background:#EFF6FF;padding:10px 14px;border-radius:8px;border:1px solid #BFDBFE;">
@@ -2038,7 +2693,7 @@ Roost And Rest Stays Property Management`;
           <label style="font-weight:700;font-size:12.5px;display:block;margin-bottom:4px;">Meta Webhook Callback URL & Verify Token</label>
           <div style="background:#F8FAFC;padding:8px 12px;border-radius:6px;border:1px solid #E2E8F0;font-family:monospace;font-size:12px;color:#334155;word-break:break-all;">
             <strong>Callback URL:</strong> <code>https://&lt;your-domain&gt;/api/whatsapp/webhook</code><br>
-            <strong>Verify Token:</strong> <code>${c.meta_verify_token || 'uhhs_meta_secure_2026'}</code>
+            <strong>Verify Token:</strong> <code>${c.meta_verify_token || 'roost_meta_secure_2026'}</code>
           </div>
         </div>
 
@@ -2050,8 +2705,8 @@ Roost And Rest Stays Property Management`;
 
         <h4 style="margin:0 0 10px 0;color:#0F172A;">📡 Baileys QR Local Gateway (Alternative)</h4>
         <div class="form-group" style="margin-bottom:12px;">
-          <label style="font-weight:700;font-size:12.5px;display:block;margin-bottom:4px;">Gateway Server URL (Render Bot)</label>
-          <input type="text" id="cfgGatewayUrl" value="${c.gateway_url || 'https://uhhs-whatsapp-bot.onrender.com'}" style="width:100%;box-sizing:border-box;font-family:monospace;margin-bottom:8px;" />
+          <label style="font-weight:700;font-size:12.5px;display:block;margin-bottom:4px;">Gateway Server URL (Local Mac Mini)</label>
+          <input type="text" id="cfgGatewayUrl" value="${c.gateway_url || 'http://localhost:3001'}" style="width:100%;box-sizing:border-box;font-family:monospace;margin-bottom:8px;" />
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button id="testGatewayBtn" onclick="testWhatsAppGateway()" style="padding:9px 14px;background:#0F172A;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;white-space:nowrap;flex:1 1 auto;">
               ⚡ Test Gateway Connection
@@ -2070,68 +2725,213 @@ Roost And Rest Stays Property Management`;
     `;
   }
 
+  window.toggleAiAutoReply = async function() {
+    await loadConfig();
+    const newState = !(HUB.config.ai_auto_reply_enabled === true);
+    HUB.config.ai_auto_reply_enabled = newState;
+    await saveCloudAndLocalConfig(HUB.config);
+
+    if (window.fsn) fsn.success('AI Auto-Reply', `AI Guest Greeting & Menu is now ${newState ? '🟢 ACTIVE (ON)' : '🛑 TURNED OFF'}`);
+    renderWhatsAppHub();
+  };
+
   window.toggleAutoSend = async function() {
     await loadConfig();
     const newState = !HUB.config.auto_send_enabled;
     HUB.config.auto_send_enabled = newState;
     delete HUB.config.dry_run_mode;
-    setLocalConfig(HUB.config);
-
-    try {
-      if (window.sb) {
-        await sb.from('whatsapp_config').upsert({
-          id: 1,
-          auto_send_enabled: newState,
-          updated_at: new Date().toISOString()
-        });
-      }
-    } catch (e) {}
+    await saveCloudAndLocalConfig(HUB.config);
 
     if (window.fsn) fsn.success('Updated', `Master Automation is now ${newState ? '🟢 ACTIVE' : '🔴 PAUSED'}`);
     renderWhatsAppHub();
   };
 
   window.saveHubSettings = async function() {
-    let invGroups = {};
+    let invGroups = HUB.config?.investor_groups || {};
     try {
-      invGroups = JSON.parse(document.getElementById('cfgInvestorGroups')?.value || '{}');
+      const raw = document.getElementById('cfgInvestorGroups')?.value;
+      if (raw) invGroups = JSON.parse(raw);
     } catch (e) {
       alert('⚠️ Invalid JSON in Investor Groups mapping!');
       return;
     }
 
     const updates = {
+      ai_auto_reply_enabled: document.getElementById('cfgAiAutoReply') ? document.getElementById('cfgAiAutoReply').checked : (HUB.config.ai_auto_reply_enabled === true),
       auto_send_enabled: document.getElementById('cfgAutoSend') ? document.getElementById('cfgAutoSend').checked : (HUB.config.auto_send_enabled !== false),
-      send_welcome: document.getElementById('cfgSendWelcome') ? document.getElementById('cfgSendWelcome').checked : true,
-      send_booking_group: document.getElementById('cfgSendBookingGroup') ? document.getElementById('cfgSendBookingGroup').checked : true,
-      send_investor_booking: document.getElementById('cfgSendInvestorBooking') ? document.getElementById('cfgSendInvestorBooking').checked : true,
+      send_welcome: document.getElementById('cfgSendWelcome') ? document.getElementById('cfgSendWelcome').checked : (HUB.config.send_welcome === true),
+      send_booking_group: document.getElementById('cfgSendBookingGroup') ? document.getElementById('cfgSendBookingGroup').checked : (HUB.config.send_booking_group === true),
+      send_investor_booking: document.getElementById('cfgSendInvestorBooking') ? document.getElementById('cfgSendInvestorBooking').checked : (HUB.config.send_investor_booking === true),
+      send_daily_1pm_checkin: document.getElementById('cfgDaily1PmCheckin') ? document.getElementById('cfgDaily1PmCheckin').checked : (HUB.config.send_daily_1pm_checkin !== false),
+      laptop_reminder_1230_enabled: document.getElementById('cfgLaptopReminder1230') ? document.getElementById('cfgLaptopReminder1230').checked : (HUB.config.laptop_reminder_1230_enabled !== false),
+      reminder_phones: document.getElementById('cfgReminderPhones')?.value?.trim() || HUB.config.reminder_phones || '919807486555',
       send_housekeeping_checkout: false,
       send_investor_reports: document.getElementById('cfgSendInvestor')?.checked === true,
       send_checkout: document.getElementById('cfgSendCheckout')?.checked === true,
       booking_group_id: document.getElementById('cfgBookingGroup')?.value?.trim() || '',
       housekeeping_group_id: '',
       investor_groups: invGroups,
-      gateway_type: 'baileys',
+      gateway_type: document.getElementById('cfgGatewayType')?.value || 'baileys',
       meta_phone_number_id: document.getElementById('cfgMetaPhoneId')?.value?.trim() || '',
       meta_waba_id: document.getElementById('cfgMetaWabaId')?.value?.trim() || '',
       meta_access_token: document.getElementById('cfgMetaToken')?.value?.trim() || '',
-      meta_verify_token: 'uhhs_meta_secure_2026',
-      gateway_url: document.getElementById('cfgGatewayUrl')?.value?.trim() || 'https://uhhs-whatsapp-bot.onrender.com',
+      meta_verify_token: 'roost_meta_secure_2026',
+      gateway_url: document.getElementById('cfgGatewayUrl')?.value?.trim() || 'http://localhost:3001',
       updated_at: new Date().toISOString()
     };
 
     HUB.config = { ...HUB.config, ...updates };
     delete HUB.config.dry_run_mode;
-    setLocalConfig(HUB.config);
+    await saveCloudAndLocalConfig(HUB.config);
+
+    if (window.fsn) fsn.success('Saved', '✅ Automation settings updated & synced to cloud!');
+    renderWhatsAppHub();
+  };
+
+  window.open1230GoogleCalendarReminder = function() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    // 12:30 PM to 12:40 PM IST (07:00 UTC to 07:10 UTC)
+    const dates = `${y}${m}${d}T123000/${y}${m}${d}T124000`;
+    const title = '💻 Laptop ON Karo — Roost & Rest 1 PM Guest & Investor WhatsApp';
+    const details = '1:00 PM par aaj ke Check-in Guests ko Caretaker + Maps aur Investors ko Property Booking Update WhatsApp Bot se auto-send hona hai. Laptop ON karke WhatsApp Gateway chalu rakhein!';
+    const url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(title)}&details=${encodeURIComponent(details)}&dates=${dates}&ctz=Asia/Kolkata&recur=${encodeURIComponent('RRULE:FREQ=DAILY')}`;
+    window.open(url, '_blank');
+  };
+
+  window.openInvestorPreviewModal = async function(targetDate = null) {
+    await loadConfig();
+    const gwUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
+    const istToday = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const selDate = targetDate || istToday;
+
+    document.getElementById('invPreviewModal')?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'invPreviewModal';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.72);backdrop-filter:blur(4px);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+    overlay.innerHTML = `<div style="background:#fff;width:100%;max-width:780px;max-height:90vh;border-radius:16px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(0,0,0,0.35);">
+      <div style="padding:14px 18px;background:#0F172A;color:#fff;display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <strong style="font-size:15px;">👁️ Preview Daily Investor &amp; Owner Messages (Before Send)</strong>
+          <div style="font-size:11.5px;color:#CBD5E1;">Review har property ka message &amp; group — koi bhi message approve kiye bina nahi jayega</div>
+        </div>
+        <button onclick="document.getElementById('invPreviewModal')?.remove()" style="background:rgba(255,255,255,0.15);color:#fff;border:none;border-radius:8px;padding:6px 10px;font-weight:800;cursor:pointer;">✕</button>
+      </div>
+      <div id="invPreviewBody" style="padding:16px;overflow-y:auto;flex:1;font-size:13px;">⏳ Loading live preview from WhatsApp Gateway...</div>
+    </div>`;
+    document.body.appendChild(overlay);
 
     try {
-      if (window.sb) {
-        await sb.from('whatsapp_config').upsert({ id: 1, ...updates });
-      }
-    } catch (e) {}
+      const data = await fetch(`${gwUrl}/api/preview-daily-1pm?date=${encodeURIComponent(selDate)}`).then(r => r.json());
+      if (!data.ok) throw new Error(data.error || 'Preview fetch failed');
+      window._invPreviewPlan = data;
+      const body = document.getElementById('invPreviewBody');
+      if (!body) return;
 
-    if (window.fsn) fsn.success('Saved', '✅ Automation settings updated successfully!');
-    renderWhatsAppHub();
+      const itemsHtml = (data.items || []).map((item, idx) => `
+        <div style="border:1.5px solid ${item.isZeroAmount ? '#FCD34D' : '#E2E8F0'};background:${item.isZeroAmount ? '#FFFBEB' : '#fff'};border-radius:10px;padding:12px;margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+            <label style="display:flex;align-items:center;gap:8px;font-weight:800;color:#0F172A;cursor:pointer;">
+              <input type="checkbox" class="invPrevCheck" data-idx="${idx}" ${item.alreadySent || item.isZeroAmount ? '' : 'checked'} style="width:16px;height:16px;" />
+              <span>🏠 ${escapeHtml(item.property)}</span>
+              <span style="font-size:11px;background:#EEF2FF;color:#4338CA;padding:2px 8px;border-radius:999px;">💬 ${escapeHtml(item.groupSubject)}</span>
+            </label>
+            <div style="display:flex;gap:6px;align-items:center;">
+              ${item.isZeroAmount ? '<span style="font-size:11px;background:#FEF3C7;color:#B45309;padding:2px 8px;border-radius:999px;font-weight:800;">⚠️ ₹0 Airbnb (Check/Edit)</span>' : ''}
+              ${item.alreadySent ? '<span style="font-size:11px;background:#DCFCE7;color:#15803D;padding:2px 8px;border-radius:999px;font-weight:800;">✓ Already Sent Today</span>' : ''}
+            </div>
+          </div>
+          <textarea id="invPrevText_${idx}" rows="6" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:12px;padding:8px;border:1px solid #CBD5E1;border-radius:8px;background:#F8FAFC;">${escapeHtml(item.message)}</textarea>
+        </div>
+      `).join('');
+
+      body.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #E2E8F0;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <label style="font-weight:800;font-size:12px;">📅 Date:</label>
+            <input type="date" id="invPreviewDateInput" value="${escapeHtml(data.dateStr)}" onchange="window.openInvestorPreviewModal(this.value)" style="padding:5px 8px;border:1px solid #CBD5E1;border-radius:6px;font-weight:700;font-size:12px;" />
+            <button type="button" onclick="window.openInvestorPreviewModal('2026-12-01')" style="background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;padding:5px 9px;border-radius:6px;font-weight:800;font-size:11px;cursor:pointer;">1 Dec</button>
+            <button type="button" onclick="window.openInvestorPreviewModal('${escapeHtml(istToday)}')" style="background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;padding:5px 9px;border-radius:6px;font-weight:800;font-size:11px;cursor:pointer;">Today</button>
+            <span style="font-size:12px;color:#475569;">· <b>Messages Ready:</b> ${data.items?.length || 0}</span>
+          </div>
+          <button type="button" onclick="window._sendApprovedPreviewBatch()" id="btnSendApprovedBatch" style="background:#16A34A;color:#fff;border:none;padding:9px 16px;border-radius:8px;font-weight:800;font-size:12.5px;cursor:pointer;">
+            🚀 Approve &amp; Send Selected Messages
+          </button>
+        </div>
+        ${itemsHtml || '<div style="text-align:center;padding:24px;color:#64748B;">No active investor bookings for this date.</div>'}
+      `;
+    } catch (err) {
+      const body = document.getElementById('invPreviewBody');
+      if (body) body.innerHTML = `<div style="color:#DC2626;padding:14px;background:#FEF2F2;border-radius:8px;">❌ Could not load preview: ${escapeHtml(err.message)}</div>`;
+    }
+  };
+
+  window._sendApprovedPreviewBatch = async function() {
+    const plan = window._invPreviewPlan;
+    if (!plan || !Array.isArray(plan.items)) return;
+    const selected = [];
+    document.querySelectorAll('.invPrevCheck').forEach(cb => {
+      if (cb.checked) {
+        const idx = Number(cb.dataset.idx);
+        const orig = plan.items[idx];
+        const msg = document.getElementById(`invPrevText_${idx}`)?.value?.trim();
+        if (orig && msg) selected.push({ ...orig, message: msg });
+      }
+    });
+    if (!selected.length) {
+      alert('⚠️ Kam se kam ek message select karein!');
+      return;
+    }
+    if (!confirm(`Kya aap ${selected.length} reviewed messages WhatsApp groups me send karna chahte hain?`)) return;
+
+    const btn = document.getElementById('btnSendApprovedBatch');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Sending...'; }
+    try {
+      const gwUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
+      const res = await fetch(gwUrl + '/api/send-approved-investor-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: plan.dateStr, items: selected })
+      }).then(r => r.json());
+      if (!res.ok) throw new Error(res.error || 'Dispatch failed');
+      alert(`✅ Sent ${res.sentCount} of ${selected.length} approved messages!`);
+      document.getElementById('invPreviewModal')?.remove();
+      await loadLogs(100);
+    } catch (err) {
+      alert('❌ Send error: ' + err.message);
+      if (btn) { btn.disabled = false; btn.textContent = '🚀 Approve & Send Selected Messages'; }
+    }
+  };
+
+  window.triggerManual1PmDispatch = async function() {
+    const btn = document.getElementById('btnRun1PmNow');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Dispatching...'; }
+    try {
+      await loadConfig();
+      const gwUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
+      const res = await fetch(gwUrl + '/api/run-daily-1pm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force: false })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        const msg = `✅ 1 PM Batch Done!\nGuests Sent: ${data.guestsSent} (Skipped: ${data.guestsSkipped})\nInvestors Sent: ${data.investorsSent} (Skipped: ${data.investorsSkipped})`;
+        if (window.fsn?.success) window.fsn.success('1 PM Batch Complete', msg);
+        else alert(msg);
+        await loadLogs(100);
+        if (HUB.activeTab === 'log') renderWhatsAppHub();
+      } else {
+        throw new Error(data.reason || data.error || 'Dispatch failed');
+      }
+    } catch (err) {
+      if (window.fsn?.error) window.fsn.error('Gateway Offline', err.message);
+      else alert('❌ Could not reach WhatsApp Bot: ' + err.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "🚀 Send Today's 1 PM Batch Now"; }
+    }
   };
 
   window.testMetaWhatsApp = async function() {
@@ -2242,6 +3042,69 @@ Roost And Rest Stays Property Management`;
     if (el && HUB.activeTab === 'log') el.innerHTML = renderLogTab();
   };
 
+  window.refreshHubDeliveryLogs = async function() {
+    const btn = document.getElementById('btnRefreshLogs');
+    if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Syncing...'; }
+    await loadLogs(150);
+    const el = document.getElementById('hubBody');
+    if (el && HUB.activeTab === 'log') el.innerHTML = renderLogTab();
+    if (window.fsn?.toast) fsn.toast('✅ Live WhatsApp delivery logs updated!');
+  };
+
+  window.openQuickSendTestModal = function() {
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+    modal.innerHTML = `
+      <div class="modal-box" style="max-width:480px;width:95vw;padding:20px;border-radius:14px;box-shadow:0 20px 40px rgba(0,0,0,0.18);">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #E2E8F0;padding-bottom:10px;margin-bottom:14px;">
+          <h3 style="margin:0;font-size:16.5px;color:#0F172A;display:flex;align-items:center;gap:6px;">
+            💬 Send Test WhatsApp Message
+          </h3>
+          <button onclick="this.closest('.modal-overlay').remove()" style="background:none;border:none;font-size:20px;cursor:pointer;">✕</button>
+        </div>
+        <div style="margin-bottom:12px;">
+          <label style="font-size:12px;font-weight:700;color:#334155;display:block;margin-bottom:4px;">Mobile Number</label>
+          <input type="tel" id="quickTestPhone" value="9807486555" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid #CBD5E1;border-radius:8px;font-size:14px;font-weight:600;" placeholder="e.g. 9807486555" />
+        </div>
+        <div style="margin-bottom:14px;">
+          <label style="font-size:12px;font-weight:700;color:#334155;display:block;margin-bottom:4px;">Message Text</label>
+          <textarea id="quickTestMsg" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #CBD5E1;border-radius:8px;font-size:13px;height:120px;font-family:system-ui,-apple-system,sans-serif;" placeholder="Type your WhatsApp message here...">Namaste! This is an automated test message from Roost And Rest Stays. 
+📍 Property: The Luxe Haven
+Google Maps: https://roostandrest.github.io</textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button onclick="this.closest('.modal-overlay').remove()" style="background:#F1F5F9;border:1px solid #CBD5E1;padding:8px 14px;border-radius:8px;font-weight:600;font-size:12.5px;cursor:pointer;">Cancel</button>
+          <button id="btnDoQuickSend" onclick="submitQuickSendTest(this)" style="background:#25D366;color:#fff;border:none;padding:8px 18px;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+            🚀 Send via WhatsApp
+          </button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  };
+
+  window.submitQuickSendTest = async function(btn) {
+    const ph = document.getElementById('quickTestPhone')?.value?.trim();
+    const msg = document.getElementById('quickTestMsg')?.value?.trim();
+    if (!ph || !msg) { alert('Mobile number and message are required.'); return; }
+    btn.disabled = true; btn.textContent = '⏳ Sending...';
+    const res = await dispatchWhatsAppMessage({
+      to: ph,
+      isGroup: false,
+      text: msg,
+      type: 'direct_test',
+      guestName: 'Test Recipient'
+    });
+    btn.closest('.modal-overlay')?.remove();
+    if (res.ok) {
+      if (window.fsn) fsn.success('Delivered!', `WhatsApp message delivered to ${ph}`);
+      await refreshHubDeliveryLogs();
+    } else {
+      if (window.fsn) fsn.error('Send Failed', res.error || 'Could not send');
+    }
+  };
+
   function renderLogTab() {
     const allLogs = HUB.logs || [];
     const totalCount = allLogs.length;
@@ -2254,13 +3117,17 @@ Roost And Rest Stays Property Management`;
     let filtered = allLogs.filter(l => {
       if (filter === 'sent' && l.status !== 'sent') return false;
       if (filter === 'failed' && l.status !== 'failed') return false;
+      if (filter === 'passes' && !l.template_name?.includes('confirmation') && !l.template_name?.includes('welcome')) return false;
+      if (filter === 'groups' && !String(l.phone || '').includes('@g.us') && !l.template_name?.includes('group')) return false;
 
       if (query) {
         const name = (l.guest_name || '').toLowerCase();
         const phone = (l.phone || '').toLowerCase();
         const type = (l.template_name || '').toLowerCase();
         const text = (l.message_preview || '').toLowerCase();
-        if (!name.includes(query) && !phone.includes(query) && !type.includes(query) && !text.includes(query)) {
+        const prop = (l.property_name || '').toLowerCase();
+        const bId = (l.booking_id || '').toLowerCase();
+        if (!name.includes(query) && !phone.includes(query) && !type.includes(query) && !text.includes(query) && !prop.includes(query) && !bId.includes(query)) {
           return false;
         }
       }
@@ -2272,55 +3139,71 @@ Roost And Rest Stays Property Management`;
       
       let statusHtml = '';
       if (l.status === 'sent') {
-        statusHtml = '<span class="badge" style="background:#DCFCE7;color:#15803D;font-weight:700;padding:3px 8px;">✅ Sent</span>';
+        statusHtml = '<span class="badge" style="background:#DCFCE7;color:#15803D;font-weight:700;padding:4px 9px;border-radius:6px;font-size:11.5px;display:inline-flex;align-items:center;gap:4px;">✅ Sent</span>';
       } else if (l.status === 'failed') {
-        statusHtml = '<span class="badge" style="background:#FEE2E2;color:#DC2626;font-weight:700;padding:3px 8px;">❌ Failed</span>';
+        statusHtml = '<span class="badge" style="background:#FEE2E2;color:#DC2626;font-weight:700;padding:4px 9px;border-radius:6px;font-size:11.5px;display:inline-flex;align-items:center;gap:4px;">❌ Failed</span>';
       } else {
         statusHtml = '<span class="badge yellow">⏳ Pending</span>';
       }
 
       const tNames = {
-        'guest_confirmation': '🎉 Guest Confirmation',
+        'guest_confirmation': '🎉 Guest Booking Pass',
+        'guest_welcome': '🎉 Guest Booking Pass',
+        'daily_1pm_guest_checkin': '🕐 1 PM Check-in (Caretaker + Maps)',
         'new_booking_group': '🛎️ Booking Alert (Group)',
+        'booking_group_alert': '🛎️ Booking Alert (Group)',
+        'new_booking_investor': '💼 Investor Booking Alert',
+        'laptop_reminder_1230': '⏰ 12:30 PM Laptop Reminder',
         'housekeeping_checkout': '🧹 Housekeeping Checkout',
         'checkout_reminder': '👋 10 AM Checkout Reminder',
         'arrival_details': '🔑 Check-in & WiFi Pass',
         'investor_report': '📊 Investor Statement',
-        'airbnb_review': '⭐ Airbnb Review Link'
+        'booking_receipt': '🧾 Advance Payment Receipt',
+        'direct_test': '💬 Quick Test Message'
       };
       const typeLabel = tNames[l.template_name] || l.template_name;
       const isGroup = String(l.phone || '').includes('@g.us');
       const cleanPhone = (l.phone || '').replace(/\D/g, '');
+      const hasMap = (l.message_preview || '').includes('maps.app.goo.gl') || (l.message_preview || '').includes('maps.google.com');
+
+      let propName = l.property_name || '';
+      if (!propName && l.message_preview) {
+        const pm = l.message_preview.match(/Property:\*?\s+([^\n\r]+)/i);
+        if (pm && pm[1]) propName = pm[1].trim();
+      }
 
       return `
-        <tr style="border-bottom:1px solid #F1F5F9;">
+        <tr style="border-bottom:1px solid #F1F5F9;transition:background 0.15s ease;">
           <td data-label="Time" style="white-space:nowrap;font-size:12px;color:#64748B;">
             ${time}
           </td>
           <td data-label="Status">
             ${statusHtml}
           </td>
-          <td data-label="Message Type">
-            <strong style="font-size:12.5px;color:#0F172A;">${typeLabel}</strong>
+          <td data-label="Automated Action">
+            <strong style="font-size:12.5px;color:#0F172A;display:block;">${typeLabel}</strong>
+            ${hasMap ? '<span style="display:inline-block;margin-top:3px;font-size:10.5px;font-weight:700;color:#0284C7;background:#E0F2FE;padding:1px 6px;border-radius:4px;">📍 Google Map Attached</span>' : ''}
           </td>
-          <td data-label="Guest / Recipient">
-            <div style="font-weight:700;font-size:13px;color:#1E293B;">${escapeHtml(l.guest_name || 'Guest')}</div>
-            <div style="font-size:11.5px;color:#64748B;">
-              ${isGroup ? '<span style="color:#2563EB;">👥 Group</span>' : (cleanPhone ? `<a href="tel:${cleanPhone}" style="color:#64748B;text-decoration:none;">📞 +${cleanPhone}</a>` : '—')}
+          <td data-label="Recipient">
+            <div style="font-weight:800;font-size:13.5px;color:#1E293B;">${escapeHtml(l.guest_name || 'Guest')}</div>
+            <div style="font-size:11.5px;color:#64748B;margin-top:2px;">
+              ${isGroup ? '<span style="color:#2563EB;font-weight:700;">👥 Group</span>' : (cleanPhone ? `<a href="https://wa.me/${cleanPhone}" target="_blank" style="color:#059669;text-decoration:none;font-weight:700;display:inline-flex;align-items:center;gap:3px;"><i class="ti ti-brand-whatsapp"></i> +${cleanPhone}</a>` : '—')}
             </div>
           </td>
-          <td data-label="Preview / Result" style="max-width:260px;font-size:12px;color:${l.error_message ? '#DC2626' : '#475569'};">
-            ${l.error_message ? `<b>Error:</b> ${escapeHtml(l.error_message)}` : escapeHtml((l.message_preview || '').substring(0, 65) + '...')}
+          <td data-label="Property / Reference">
+            <div style="font-weight:700;font-size:12.5px;color:#334155;">${escapeHtml(propName || 'Apartment')}</div>
+            ${l.booking_id ? `<span style="display:inline-block;font-size:11px;font-family:monospace;background:#F1F5F9;padding:1px 5px;border-radius:4px;color:#475569;margin-top:2px;">${escapeHtml(l.booking_id)}</span>` : ''}
+          </td>
+          <td data-label="Preview / Result" style="max-width:240px;font-size:11.5px;color:${l.error_message ? '#DC2626' : '#64748B'};line-height:1.4;">
+            ${l.error_message ? `<b>Error:</b> ${escapeHtml(l.error_message)}` : escapeHtml((l.message_preview || '').substring(0, 60) + '...')}
           </td>
           <td data-label="Action" style="white-space:nowrap;text-align:right;">
-            <button onclick="showFullMessageModal('${l.id}')" class="btn-sm" style="background:#F1F5F9;border:1px solid #CBD5E1;padding:4px 8px;font-size:11px;cursor:pointer;border-radius:6px;font-weight:600;" title="View exact message text">
-              👁️ View
+            <button onclick="showFullMessageModal('${l.id}')" class="btn-sm" style="background:#F1F5F9;border:1px solid #CBD5E1;padding:5px 9px;font-size:11.5px;cursor:pointer;border-radius:6px;font-weight:700;" title="View exact message text">
+              👁️ View Message
             </button>
-            ${l.status === 'failed' ? `
-              <button onclick="retryFailedMessage('${l.id}')" class="btn-sm green-btn" style="padding:4px 8px;font-size:11px;margin-left:4px;border-radius:6px;font-weight:700;" title="Retry live send">
-                🔄 Retry
-              </button>
-            ` : ''}
+            <button onclick="retryFailedMessage('${l.id}')" class="btn-sm" style="background:#ECFDF5;color:#059669;border:1px solid #A7F3D0;padding:5px 9px;font-size:11.5px;margin-left:4px;border-radius:6px;font-weight:700;cursor:pointer;" title="Resend to WhatsApp">
+              🔄 Resend
+            </button>
           </td>
         </tr>
       `;
@@ -2338,25 +3221,38 @@ Roost And Rest Stays Property Management`;
       }
 
       const tNames = {
-        'guest_confirmation': '🎉 Guest Confirmation',
+        'guest_confirmation': '🎉 Guest Booking Pass',
+        'guest_welcome': '🎉 Guest Booking Pass',
+        'daily_1pm_guest_checkin': '🕐 1 PM Check-in (Caretaker + Maps)',
         'new_booking_group': '🛎️ Booking Alert (Group)',
+        'booking_group_alert': '🛎️ Booking Alert (Group)',
+        'new_booking_investor': '💼 Investor Booking Alert',
+        'laptop_reminder_1230': '⏰ 12:30 PM Laptop Reminder',
         'housekeeping_checkout': '🧹 Housekeeping Checkout',
         'checkout_reminder': '👋 10 AM Checkout Reminder',
         'arrival_details': '🔑 Check-in & WiFi Pass',
         'investor_report': '📊 Investor Statement',
-        'airbnb_review': '⭐ Airbnb Review Link'
+        'booking_receipt': '🧾 Advance Payment Receipt',
+        'direct_test': '💬 Quick Test Message'
       };
       const typeLabel = tNames[l.template_name] || l.template_name;
       const isGroup = String(l.phone || '').includes('@g.us');
       const cleanPhone = (l.phone || '').replace(/\D/g, '');
+      const hasMap = (l.message_preview || '').includes('maps.app.goo.gl') || (l.message_preview || '').includes('maps.google.com');
+
+      let propName = l.property_name || '';
+      if (!propName && l.message_preview) {
+        const pm = l.message_preview.match(/Property:\*?\s+([^\n\r]+)/i);
+        if (pm && pm[1]) propName = pm[1].trim();
+      }
 
       return `
-        <div class="hub-mobile-log-card">
+        <div class="hub-mobile-log-card" style="border:1px solid #E2E8F0;border-radius:12px;padding:14px;margin-bottom:10px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.03);">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
             <div>
-              <div style="font-weight:800;font-size:14px;color:#0F172A;">${escapeHtml(l.guest_name || 'Guest')}</div>
+              <div style="font-weight:800;font-size:14.5px;color:#0F172A;">${escapeHtml(l.guest_name || 'Guest')}</div>
               <div style="font-size:12px;color:#64748B;margin-top:2px;">
-                ${isGroup ? '<span style="color:#2563EB;font-weight:600;">👥 Group</span>' : (cleanPhone ? `<a href="tel:${cleanPhone}" style="color:#2563EB;text-decoration:none;font-weight:600;">📞 +${cleanPhone}</a>` : '—')}
+                ${isGroup ? '<span style="color:#2563EB;font-weight:700;">👥 Group</span>' : (cleanPhone ? `<a href="https://wa.me/${cleanPhone}" target="_blank" style="color:#059669;text-decoration:none;font-weight:700;">📞 +${cleanPhone}</a>` : '—')}
               </div>
             </div>
             <div style="text-align:right;">
@@ -2364,73 +3260,88 @@ Roost And Rest Stays Property Management`;
               <div style="font-size:11px;color:#94A3B8;margin-top:3px;">${time}</div>
             </div>
           </div>
-          <div style="display:inline-block;background:#F1F5F9;padding:3px 8px;border-radius:6px;font-size:11.5px;font-weight:700;color:#334155;width:fit-content;">
-            ${typeLabel}
+          <div style="margin:8px 0;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <span style="background:#F1F5F9;padding:3px 8px;border-radius:6px;font-size:11.5px;font-weight:700;color:#334155;">
+              ${typeLabel}
+            </span>
+            ${propName ? `<span style="font-size:11.5px;font-weight:600;color:#475569;">🏠 ${escapeHtml(propName)}</span>` : ''}
+            ${hasMap ? '<span style="font-size:10.5px;font-weight:700;color:#0284C7;background:#E0F2FE;padding:1px 6px;border-radius:4px;">📍 Map Attached</span>' : ''}
           </div>
           <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;font-size:12px;color:${l.error_message ? '#DC2626' : '#475569'};line-height:1.4;">
             ${l.error_message ? `<b>Error:</b> ${escapeHtml(l.error_message)}` : escapeHtml((l.message_preview || '').substring(0, 110) + ((l.message_preview || '').length > 110 ? '...' : ''))}
           </div>
-          <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:2px;">
-            <button onclick="showFullMessageModal('${l.id}')" class="btn-sm" style="background:#F1F5F9;border:1px solid #CBD5E1;padding:6px 12px;font-size:12px;cursor:pointer;border-radius:6px;font-weight:600;">
+          <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:8px;">
+            <button onclick="showFullMessageModal('${l.id}')" class="btn-sm" style="background:#F1F5F9;border:1px solid #CBD5E1;padding:6px 12px;font-size:12px;cursor:pointer;border-radius:6px;font-weight:700;">
               👁️ View Full
             </button>
-            ${l.status === 'failed' ? `
-              <button onclick="retryFailedMessage('${l.id}')" class="btn-sm green-btn" style="padding:6px 12px;font-size:12px;border-radius:6px;font-weight:700;">
-                🔄 Retry
-              </button>
-            ` : ''}
+            <button onclick="retryFailedMessage('${l.id}')" class="btn-sm" style="background:#ECFDF5;color:#059669;border:1px solid #A7F3D0;padding:6px 12px;font-size:12px;border-radius:6px;font-weight:700;cursor:pointer;">
+              🔄 Resend
+            </button>
           </div>
         </div>
       `;
     }).join('');
 
     return `
-      <div class="card" style="padding:16px;">
+      <div class="card" style="padding:18px;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
           <div>
-            <h3 style="margin:0;font-size:17px;color:#0F172A;display:flex;align-items:center;gap:8px;">
-              📋 Guest WhatsApp Delivery Tracker
+            <h3 style="margin:0;font-size:18px;color:#0F172A;display:flex;align-items:center;gap:8px;">
+              📊 Message Delivery & Automation Audit Tracker
             </h3>
-            <p style="margin:3px 0 0 0;font-size:12.5px;color:#64748B;">
-              Track which guest received automated passes, checkout reminders & alerts in real time.
+            <p style="margin:4px 0 0 0;font-size:12.5px;color:#64748B;">
+              Real-time audit log of automated booking passes, Google Maps links, and group alerts dispatched via WhatsApp.
             </p>
           </div>
-          <button onclick="loadLogs(100).then(()=>renderWhatsAppHub())" class="btn-sm" style="background:#F1F5F9;border:1px solid #CBD5E1;padding:6px 12px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">
-            🔄 Refresh Logs
-          </button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button onclick="openQuickSendTestModal()" class="btn-sm" style="background:#25D366;color:#fff;border:none;padding:7px 14px;border-radius:7px;font-size:12.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
+              💬 Test Any Mobile Number
+            </button>
+            <button id="btnRefreshLogs" onclick="refreshHubDeliveryLogs()" class="btn-sm" style="background:#0F172A;color:#fff;border:none;padding:7px 14px;border-radius:7px;font-size:12.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
+              🔄 Live Refresh
+            </button>
+            <button onclick="clearAllWhatsAppLogs()" class="btn-sm" style="background:#EF4444;color:#fff;border:none;padding:7px 14px;border-radius:7px;font-size:12.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
+              🗑️ Clear Old Logs
+            </button>
+          </div>
         </div>
 
         <!-- Metric Ribbon -->
-        <div class="hub-metric-grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));">
-          <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:12px;text-align:center;">
-            <div style="font-size:10.5px;font-weight:700;color:#64748B;text-transform:uppercase;">TOTAL LOGGED</div>
-            <div style="font-size:20px;font-weight:800;color:#0F172A;margin-top:2px;">${totalCount}</div>
+        <div class="hub-metric-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px;">
+          <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:12px 14px;text-align:center;">
+            <div style="font-size:11px;font-weight:800;color:#64748B;text-transform:uppercase;letter-spacing:0.5px;">TOTAL DELIVERED</div>
+            <div style="font-size:22px;font-weight:900;color:#0F172A;margin-top:2px;">${sentCount}</div>
           </div>
-          <div style="background:#F0FDF4;border:1.5px solid #86EFAC;border-radius:10px;padding:12px;text-align:center;">
-            <div style="font-size:10.5px;font-weight:700;color:#15803D;text-transform:uppercase;">🟢 DELIVERED</div>
-            <div style="font-size:20px;font-weight:800;color:#15803D;margin-top:2px;">${sentCount}</div>
+          <div style="background:#F0FDF4;border:1.5px solid #86EFAC;border-radius:10px;padding:12px 14px;text-align:center;">
+            <div style="font-size:11px;font-weight:800;color:#15803D;text-transform:uppercase;letter-spacing:0.5px;">🏨 GUEST PASSES & MAPS</div>
+            <div style="font-size:22px;font-weight:900;color:#15803D;margin-top:2px;">${allLogs.filter(l => (l.template_name||'').includes('confirmation') || (l.template_name||'').includes('welcome')).length}</div>
           </div>
-          <div style="background:#FEF2F2;border:1.5px solid #FCA5A5;border-radius:10px;padding:12px;text-align:center;">
-            <div style="font-size:10.5px;font-weight:700;color:#DC2626;text-transform:uppercase;">🔴 FAILED</div>
-            <div style="font-size:20px;font-weight:800;color:#DC2626;margin-top:2px;">${failedCount}</div>
+          <div style="background:#EFF6FF;border:1.5px solid #93C5FD;border-radius:10px;padding:12px 14px;text-align:center;">
+            <div style="font-size:11px;font-weight:800;color:#1D4ED8;text-transform:uppercase;letter-spacing:0.5px;">👥 GROUP ALERTS</div>
+            <div style="font-size:22px;font-weight:900;color:#1D4ED8;margin-top:2px;">${allLogs.filter(l => String(l.phone||'').includes('@g.us') || (l.template_name||'').includes('group')).length}</div>
+          </div>
+          <div style="background:#FEF2F2;border:1.5px solid #FCA5A5;border-radius:10px;padding:12px 14px;text-align:center;">
+            <div style="font-size:11px;font-weight:800;color:#DC2626;text-transform:uppercase;letter-spacing:0.5px;">🔴 FAILED</div>
+            <div style="font-size:22px;font-weight:900;color:#DC2626;margin-top:2px;">${failedCount}</div>
           </div>
         </div>
 
-        <!-- Search & Filters -->
-        <div class="hub-log-toolbar">
-          <div class="hub-log-filters">
-            <button onclick="filterHubLogs('all')" class="btn-sm ${filter === 'all' ? '' : 'secondary'}" style="${filter === 'all' ? 'background:#0F172A;color:#fff;font-weight:700;' : ''}">All (${totalCount})</button>
-            <button onclick="filterHubLogs('sent')" class="btn-sm ${filter === 'sent' ? '' : 'secondary'}" style="${filter === 'sent' ? 'background:#16A34A;color:#fff;font-weight:700;' : ''}">🟢 Sent (${sentCount})</button>
-            <button onclick="filterHubLogs('failed')" class="btn-sm ${filter === 'failed' ? '' : 'secondary'}" style="${filter === 'failed' ? 'background:#DC2626;color:#fff;font-weight:700;' : ''}">🔴 Failed (${failedCount})</button>
+        <!-- Search & Filter Controls -->
+        <div class="hub-log-toolbar" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+          <div class="hub-log-filters" style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button onclick="filterHubLogs('all')" class="btn-sm" style="${filter === 'all' ? 'background:#0F172A;color:#fff;font-weight:700;' : 'background:#F1F5F9;color:#334155;border:1px solid #CBD5E1;'}">All Messages (${totalCount})</button>
+            <button onclick="filterHubLogs('passes')" class="btn-sm" style="${filter === 'passes' ? 'background:#0284C7;color:#fff;font-weight:700;' : 'background:#F1F5F9;color:#334155;border:1px solid #CBD5E1;'}">🔑 Guest Passes</button>
+            <button onclick="filterHubLogs('groups')" class="btn-sm" style="${filter === 'groups' ? 'background:#6366F1;color:#fff;font-weight:700;' : 'background:#F1F5F9;color:#334155;border:1px solid #CBD5E1;'}">👥 Group Alerts</button>
+            <button onclick="filterHubLogs('failed')" class="btn-sm" style="${filter === 'failed' ? 'background:#DC2626;color:#fff;font-weight:700;' : 'background:#F1F5F9;color:#334155;border:1px solid #CBD5E1;'}">🔴 Failed (${failedCount})</button>
           </div>
 
-          <div class="hub-log-search-box">
+          <div class="hub-log-search-box" style="flex:1 1 240px;max-width:360px;">
             <input 
               type="text" 
-              placeholder="🔍 Search guest, phone, message..." 
+              placeholder="🔍 Search guest, phone, property..." 
               value="${escapeHtml(query)}"
               oninput="searchHubLogs(this.value)"
-              style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" 
+              style="width:100%;box-sizing:border-box;padding:8px 12px;border:1.5px solid #CBD5E1;border-radius:8px;font-size:12.5px;" 
             />
           </div>
         </div>
@@ -2439,21 +3350,22 @@ Roost And Rest Stays Property Management`;
         ${filtered.length === 0 ? `
           <div style="text-align:center;padding:40px;color:#64748B;background:#F8FAFC;border-radius:10px;border:1px dashed #CBD5E1;">
             <div style="font-size:32px;margin-bottom:8px;">📭</div>
-            <div style="font-weight:700;font-size:14px;color:#1E293B;">No messages match your criteria</div>
+            <div style="font-weight:700;font-size:14px;color:#1E293B;">No automated messages match your criteria</div>
             <div style="font-size:12px;color:#94A3B8;margin-top:2px;">Try clearing filters or search box.</div>
           </div>
         ` : `
           <!-- Desktop/Tablet Table -->
           <div class="hub-desktop-table hub-table-responsive" style="margin:0;">
-            <table>
+            <table style="width:100%;border-collapse:collapse;">
               <thead>
-                <tr style="background:#F8FAFC;color:#64748B;font-size:11.5px;text-align:left;">
-                  <th style="padding:10px;">TIME</th>
-                  <th style="padding:10px;">STATUS</th>
-                  <th style="padding:10px;">MESSAGE TYPE</th>
-                  <th style="padding:10px;">GUEST / RECIPIENT</th>
-                  <th style="padding:10px;">PREVIEW / RESULT</th>
-                  <th style="padding:10px;text-align:right;">ACTION</th>
+                <tr style="background:#F8FAFC;color:#64748B;font-size:11.5px;text-align:left;border-bottom:1.5px solid #E2E8F0;">
+                  <th style="padding:10px 12px;">TIME</th>
+                  <th style="padding:10px 12px;">STATUS</th>
+                  <th style="padding:10px 12px;">AUTOMATED TRIGGER</th>
+                  <th style="padding:10px 12px;">RECIPIENT / GUEST</th>
+                  <th style="padding:10px 12px;">PROPERTY & REF</th>
+                  <th style="padding:10px 12px;">PREVIEW</th>
+                  <th style="padding:10px 12px;text-align:right;">ACTION</th>
                 </tr>
               </thead>
               <tbody>
@@ -2462,7 +3374,7 @@ Roost And Rest Stays Property Management`;
             </table>
           </div>
 
-          <!-- Mobile Cards View -->
+          <!-- Mobile Cards -->
           <div class="hub-mobile-cards">
             ${mobileCards}
           </div>
@@ -2624,7 +3536,7 @@ Roost And Rest Stays Property Management`;
     };
 
     const today = getLocalDateStr();
-    const startDefault = initialParams.startDate || '2026-11-01'; // Default backlog start Nov 1
+    const startDefault = initialParams.startDate || '2026-09-01'; // User's requested backlog start
     const endDefault = initialParams.endDate || today;
 
     const modal = document.createElement('div');
@@ -2943,34 +3855,29 @@ Roost And Rest Stays Property Management`;
             const nick = roomObj.nickname || roomObj.property_name || rid;
             const unit = roomObj.unit_no || '';
 
-            // Find target group
-            let targetGroup = groupMap[rid] || groupMap[nick] || groupMap[roomObj.whatsapp_group_name];
-            if (!targetGroup) {
+            // Find target group(s) — supports multiple co-investors per property
+            const resolved = resolveInvestorTargets(groupMap, rid, nick, roomObj.whatsapp_group_name, roomObj.property_name);
+            let targetGroups = resolved.targets.slice();
+            const targetGroup = targetGroups[0] || null;
+
+            // Find friendly investor name(s)
+            const invNames = [];
+            for (const tg of targetGroups) {
               for (const [k, gid] of Object.entries(groupMap)) {
-                if (k && nick.toLowerCase().includes(k.toLowerCase())) {
-                  targetGroup = gid;
+                if (!Array.isArray(gid) && gid === tg && !k.startsWith('RST-') && !invNames.includes(k)) {
+                  invNames.push(k);
                   break;
                 }
               }
             }
-            if (!targetGroup && (rid === 'VIL-105' || nick.toLowerCase().includes('yellow') || rid.startsWith('VIL-'))) {
-              targetGroup = '120363427551867491@g.us';
-            }
-
-            // Find friendly investor name
-            let investorName = 'Investor Group';
-            for (const [k, gid] of Object.entries(groupMap)) {
-              if (gid === targetGroup && !k.startsWith('VIL-') && !k.startsWith('GOM-') && !k.startsWith('LUL-')) {
-                investorName = k;
-                break;
-              }
-            }
+            const investorName = invNames.length ? invNames.join(' & ') : 'Investor Group';
 
             propertyGroups.set(rid, {
               roomId: rid,
               roomNickname: nick,
               unitNo: unit,
-              targetGroup: targetGroup || null,
+              targetGroup: targetGroup,
+              targetGroups: targetGroups,
               investorName: investorName,
               bookings: []
             });
@@ -3131,9 +4038,10 @@ Roost And Rest Stays Property Management`;
         const n = (b.check_in && b.check_out && window.calcNights) ? calcNights(b.check_in, b.check_out) : 1;
         const ci = b.check_in;
         const co = b.check_out;
+        const guest = (b.guest_name || 'Guest').trim();
         const mode = b.booking_mode || 'Offline (Direct)';
         const amt = Number(b.total_amount || 0).toLocaleString('en-IN');
-        return `${i + 1}. 📅 *${ci}* to *${co}* (${n}N)\n   • Booking: ${mode}\n   • Amount: ₹${amt}`;
+        return `${i + 1}. 👤 *Guest Name:* ${guest}\n   📅 *Check-in Date:* ${ci}\n   📅 *Check-out Date:* ${co} (${n}N)\n   💰 *Total Booking Amount:* ₹${amt} (${mode})`;
       }).join('\n\n');
 
       return `Booking Update — Investor Statement
@@ -3199,7 +4107,8 @@ Roost And Rest Stays Property Management`;
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Sending...'; }
       if (statusEl) statusEl.innerHTML = '<span style="color:#4F46E5;">⏳ Sending...</span>';
 
-      if (!p.targetGroup) {
+      const targets = Array.isArray(p.targetGroups) && p.targetGroups.length ? p.targetGroups : normalizeGroupTargets(p.targetGroup);
+      if (!targets.length) {
         alert(`⚠️ No target WhatsApp group mapped for property: ${p.roomNickname}.\nPlease send manually via WhatsApp Web or map the group in WhatsApp Hub.`);
         if (btn) { btn.disabled = false; btn.textContent = '📤 Send to Investor'; }
         if (statusEl) statusEl.innerHTML = '<span style="color:#DC2626;">❌ Group not mapped</span>';
@@ -3207,19 +4116,23 @@ Roost And Rest Stays Property Management`;
       }
 
       try {
-        const res = await dispatchWhatsAppMessage({
-          to: p.targetGroup,
-          isGroup: p.targetGroup.includes('@g.us'),
-          text: msg,
-          type: 'new_booking_investor',
-          guestName: `Investor Statement (${p.roomNickname})`
-        });
+        let lastRes = null;
+        for (const tg of targets) {
+          lastRes = await dispatchWhatsAppMessage({
+            to: tg,
+            isGroup: String(tg).includes('@g.us'),
+            text: msg,
+            type: 'new_booking_investor',
+            guestName: `Investor Statement (${p.roomNickname})`
+          });
+          if (!lastRes || !lastRes.ok) {
+            throw new Error(lastRes?.error || `Failed for ${tg}`);
+          }
+        }
 
-        if (res && res.ok) {
-          if (btn) { btn.disabled = false; btn.textContent = '✅ Sent'; btn.style.background = '#059669'; }
-          if (statusEl) statusEl.innerHTML = '<span style="color:#059669;font-weight:800;">✅ Dispatched</span>';
-        } else {
-          throw new Error(res?.error || 'Failed to dispatch via gateway');
+        if (lastRes && lastRes.ok) {
+          if (btn) { btn.disabled = false; btn.textContent = targets.length > 1 ? `✅ Sent (${targets.length})` : '✅ Sent'; btn.style.background = '#059669'; }
+          if (statusEl) statusEl.innerHTML = `<span style="color:#059669;font-weight:800;">✅ Dispatched${targets.length > 1 ? ` to ${targets.length} groups` : ''}</span>`;
         }
       } catch(err) {
         console.warn('Dispatch failed:', err);
@@ -3258,7 +4171,8 @@ Roost And Rest Stays Property Management`;
         const statusEl = document.getElementById(`propStatus_${i}`);
         if (btn) { btn.disabled = true; btn.textContent = '⏳ Sending...'; }
 
-        if (!p.targetGroup) {
+        const targets = Array.isArray(p.targetGroups) && p.targetGroups.length ? p.targetGroups : normalizeGroupTargets(p.targetGroup);
+        if (!targets.length) {
           failCount++;
           if (statusEl) statusEl.innerHTML = '<span style="color:#DC2626;">❌ Group not mapped</span>';
           continue;
@@ -3269,21 +4183,19 @@ Roost And Rest Stays Property Management`;
         const msg = window._buildInvestorPropMessage(p, sDate, eDate);
 
         try {
-          const res = await dispatchWhatsAppMessage({
-            to: p.targetGroup,
-            isGroup: p.targetGroup.includes('@g.us'),
-            text: msg,
-            type: 'new_booking_investor',
-            guestName: `Investor Statement (${p.roomNickname})`
-          });
-
-          if (res && res.ok) {
-            successCount++;
-            if (btn) { btn.disabled = false; btn.textContent = '✅ Sent'; btn.style.background = '#059669'; }
-            if (statusEl) statusEl.innerHTML = '<span style="color:#059669;font-weight:800;">✅ Dispatched</span>';
-          } else {
-            throw new Error(res?.error || 'Failed');
+          for (const tg of targets) {
+            const res = await dispatchWhatsAppMessage({
+              to: tg,
+              isGroup: String(tg).includes('@g.us'),
+              text: msg,
+              type: 'new_booking_investor',
+              guestName: `Investor Statement (${p.roomNickname})`
+            });
+            if (!res || !res.ok) throw new Error(res?.error || 'Failed');
           }
+          successCount++;
+          if (btn) { btn.disabled = false; btn.textContent = '✅ Sent'; btn.style.background = '#059669'; }
+          if (statusEl) statusEl.innerHTML = `<span style="color:#059669;font-weight:800;">✅ Dispatched${targets.length > 1 ? ` (${targets.length})` : ''}</span>`;
         } catch(err) {
           failCount++;
           if (btn) { btn.disabled = false; btn.textContent = '⚠️ Retry'; }

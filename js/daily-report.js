@@ -116,6 +116,9 @@ async function renderDailyReport(selectedDate) {
           <button onclick="printDailyReportWindow()" class="btn-sm" style="background:#0F172A;color:#fff;border:none;padding:8px 16px;border-radius:8px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;cursor:pointer;height:38px;box-shadow:0 1px 3px rgba(15,23,42,0.15);">
             🖨️ Print / PDF
           </button>
+          <button onclick="openCaretakerDeskSheetModal('${repDate}')" class="btn-sm" style="background:linear-gradient(135deg, #D97706 0%, #B45309 100%);color:#fff;border:none;padding:8px 16px;border-radius:8px;font-size:12.5px;font-weight:800;display:inline-flex;align-items:center;gap:6px;cursor:pointer;height:38px;box-shadow:0 2px 8px rgba(217,119,6,0.35);" title="1-Click Caretaker Desk Sheet (A4 Single-Page Print & Ultra-HD PNG)">
+            🖨️ Caretaker Desk Sheet (A4)
+          </button>
           <button onclick="exportDailyReportCSV('${repDate}')" class="btn-sm" style="background:#92400E;color:#fff;border:none;padding:8px 16px;border-radius:8px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;cursor:pointer;height:38px;box-shadow:0 1px 3px rgba(2,132,199,0.2);">
             📥 Export CSV
           </button>
@@ -432,7 +435,7 @@ function printDailyReportWindow() {
   }
   const html = reportEl.outerHTML;
   const repDate = window._dailyReportDate || new Date().toISOString().slice(0, 10);
-  const pdfTitle = `TUHH_Daily_Operations_Report_${repDate}`;
+  const pdfTitle = `Roost_Daily_Operations_Report_${repDate}`;
   window.printDocumentHTML(html, pdfTitle);
 }
 window.printDailyReportWindow = printDailyReportWindow;
@@ -492,7 +495,7 @@ async function exportDailyReportCSV(date) {
 
   csv += `\n"ROOST AND REST STAYS"\n"roostandrest.github.io"\n`;
 
-  window.exportCSV(csv, `TUHH_Daily_Report_${repDate}.csv`);
+  window.exportCSV(csv, `Roost_Daily_Report_${repDate}.csv`);
 }
 window.exportDailyReportCSV = exportDailyReportCSV;
 
@@ -628,8 +631,7 @@ async function openBlossomSkylineDailyStatusModal(targetDate) {
       sb.from('guest_register')
         .select('*')
         .lte('check_in', repDate)
-        .gte('check_out', repDate)
-        .eq('is_cancelled', false),
+        .gte('check_out', repDate),
       sb.from('payment_history')
         .select('booking_id, amount')
         .neq('verification_status', 'rejected'),
@@ -707,6 +709,21 @@ async function openBlossomSkylineDailyStatusModal(targetDate) {
   }
 }
 
+function isDeskCancelledBooking(b) {
+  if (!b) return false;
+  if (b.is_cancelled === true || b.is_cancelled === 'true') return true;
+  if (b.verification_status === 'rejected') return true;
+  if (/^cancel(l)?ed$/i.test((b.payment_status || '').trim())) return true;
+  return false;
+}
+
+function isDeskActiveBooking(b) {
+  if (!b) return false;
+  if (isDeskCancelledBooking(b)) return false;
+  if (b.is_review_booking === true) return false;
+  return true;
+}
+
 function computeBlossomUnitDetails() {
   const cache = window._blossomStatusCache;
   if (!cache) return { items: [], totalPending: 0, totalPaid: 0, pendingCount: 0, paidCount: 0, vacantCount: 0 };
@@ -722,6 +739,7 @@ function computeBlossomUnitDetails() {
   units.forEach(u => {
     // Only bookings that are ACTUALLY ACTIVE on repDate
     const roomBks = bks.filter(b => {
+      if (!isDeskActiveBooking(b)) return false;
       const matchRoom = (u.roomIds || []).some(rid => rid && (b.room_id === rid || b.room_id === String(rid) || (b.room_id && b.room_id.includes(rid))));
       if (!matchRoom) return false;
       if (b.check_in === repDate) return true;
@@ -1088,3 +1106,723 @@ window.openWhatsAppWebBlossom = function() {
 };
 
 window.openBlossomSkylineDailyStatusModal = openBlossomSkylineDailyStatusModal;
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 🔲 CARETAKER DAILY BOX CARDS & ROOM OCCUPANCY REPORT (CLEAN BOX-TYPE A4)
+// ROOST AND REST STAYS (All 26 Properties — 1 Single A4 Sheet Portrait/Landscape)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+window._caretakerDeskCache = null;
+window._caretakerDeskFilter = 'all';
+
+async function openCaretakerDeskSheetModal(targetDate) {
+  const today = new Date().toISOString().slice(0, 10);
+  const repDate = targetDate || window._dailyReportDate || today;
+
+  let modal = document.getElementById('caretakerDeskSheetModalOverlay');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'caretakerDeskSheetModalOverlay';
+    modal.className = 'modal-overlay';
+    document.body.appendChild(modal);
+  }
+  modal.onclick = e => { if (e.target === modal) modal.remove(); };
+  modal.style.display = 'flex';
+  modal.innerHTML = `
+    <div class="modal-box" style="max-width:880px;width:95%;padding:26px;border-radius:18px;box-shadow:0 25px 60px rgba(0,0,0,0.3);background:var(--card,#ffffff);">
+      <div style="display:flex;align-items:center;gap:14px;">
+        <div style="width:28px;height:28px;border:3px solid #CBD5E1;border-top-color:#D97706;border-radius:50%;animation:spin 0.8s linear infinite;"></div>
+        <div>
+          <div style="font-size:16px;font-weight:800;color:var(--text,#0F172A);">Loading Room Status Boxes...</div>
+          <div style="font-size:12px;color:var(--muted,#64748B);margin-top:2px;">Analyzing live occupancy, guests & pending dues for ${repDate}</div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  try {
+    const [
+      { data: bks, error: bksErr },
+      { data: pays, error: paysErr },
+      { data: rooms, error: roomsErr },
+      { data: flatsStatus }
+    ] = await Promise.all([
+      sb.from('guest_register')
+        .select('*')
+        .lte('check_in', repDate)
+        .gte('check_out', repDate),
+      sb.from('payment_history')
+        .select('booking_id, amount')
+        .neq('verification_status', 'rejected'),
+      sb.from('rooms')
+        .select('room_id, unit_no, nickname, property_name, rent_per_night, caretaker_name, caretaker_phone, bookable')
+        .order('unit_no'),
+      sb.from('flats_status')
+        .select('*')
+    ]);
+
+    if (bksErr) console.warn('guest_register error:', bksErr);
+    if (paysErr) console.warn('payment_history error:', paysErr);
+    if (roomsErr) console.warn('rooms error:', roomsErr);
+
+    const paidMap = {};
+    (pays || []).forEach(p => {
+      paidMap[p.booking_id] = (paidMap[p.booking_id] || 0) + (Number(p.amount) || 0);
+    });
+
+    const statusMap = {};
+    (flatsStatus || []).forEach(f => {
+      statusMap[f.room_id] = f;
+    });
+
+    window._caretakerDeskCache = {
+      repDate,
+      rooms: rooms || [],
+      bks: bks || [],
+      paidMap,
+      statusMap
+    };
+
+    renderCaretakerDeskModalUI(repDate);
+
+  } catch (err) {
+    console.error('Error fetching Caretaker desk sheet data:', err);
+    modal.innerHTML = `
+      <div class="modal-box" style="max-width:520px;padding:24px;border-radius:16px;">
+        <button class="modal-close" onclick="document.getElementById('caretakerDeskSheetModalOverlay').remove()">✕</button>
+        <h3 style="color:#DC2626;margin:0 0 8px;">⚠️ Could not load room status</h3>
+        <p style="font-size:13px;color:#64748B;line-height:1.5;">${escapeHtml(err.message || String(err))}</p>
+        <button class="btn-sm" onclick="openCaretakerDeskSheetModal('${repDate}')" style="margin-top:14px;background:#0F172A;color:#fff;">🔄 Retry</button>
+      </div>
+    `;
+  }
+}
+window.openCaretakerDeskSheetModal = openCaretakerDeskSheetModal;
+
+function getCleanShortFlatName(r) {
+  const nick = (r.nickname || r.property_name || r.room_id || '').trim();
+  const unit = (r.unit_no || '').trim();
+  if (nick) {
+    return nick
+      .replace(/^The\s+/i, '')
+      .replace(/\s*\(1st Floor\)/i, ' (1st Fl)')
+      .replace(/\s*\(2nd Floor\)/i, ' (2nd Fl)')
+      .replace(/\s*\(3rd Floor\)/i, ' (3rd Fl)')
+      .replace(/\s*\(Ground Floor\)/i, ' (Gr Fl)');
+  }
+  return unit || r.room_id || 'Flat';
+}
+
+function matchRoomForDesk(r, b) {
+  if (!r || !b) return false;
+  if (b.room_id === r.room_id) return true;
+  if (r.unit_no && b.room_id === r.unit_no) return true;
+  return false;
+}
+
+function isBlockedSlotBooking(b) {
+  if (!b) return false;
+  const bid = String(b.booking_id || '');
+  const mode = String(b.booking_mode || '');
+  const gname = String(b.guest_name || '');
+  return bid.startsWith('BLK_') || mode === 'Offline-Blocked' || /blocked/i.test(gname) || gname.includes('🔒');
+}
+
+function calcBookingPaidAndPending(bk, paidMap) {
+  const total = Number(bk.total_amount) || 0;
+  let paid = paidMap[bk.booking_id];
+  if (paid === undefined) {
+    paid = bk.payment_status === 'Paid' ? total : 0;
+  }
+  if (bk.payment_status === 'Paid' && paid < total) {
+    paid = total;
+  } else if (bk.payment_status === 'Unpaid' && paid === 0) {
+    paid = 0;
+  }
+  const pending = Math.max(0, total - paid);
+  return { total, paid, pending };
+}
+
+function computeCaretakerDeskItems() {
+  const cache = window._caretakerDeskCache;
+  if (!cache) return { items: [], totalPending: 0, totalPaid: 0, totalBookingAmt: 0, bookedCount: 0, vacantCount: 0, blockedCount: 0, cancelledCount: 0 };
+
+  const { repDate, rooms, bks, paidMap, statusMap } = cache;
+  const items = [];
+  let totalPending = 0;
+  let totalPaid = 0;
+  let totalBookingAmt = 0;
+  let bookedCount = 0;
+  let vacantCount = 0;
+  let blockedCount = 0;
+  let cancelledCount = 0;
+
+  rooms.forEach((r, idx) => {
+    const allRoomBks = bks.filter(b => matchRoomForDesk(r, b));
+    const roomBks = allRoomBks.filter(isDeskActiveBooking);
+    const cancelledBks = allRoomBks.filter(b =>
+      isDeskCancelledBooking(b) &&
+      !isBlockedSlotBooking(b) &&
+      (b.check_in === repDate || (b.check_in < repDate && b.check_out > repDate))
+    );
+
+    const inStay = roomBks.filter(b => b.check_in === repDate || (b.check_in < repDate && b.check_out > repDate));
+    const outToday = roomBks.filter(b => !isBlockedSlotBooking(b) && b.check_in < repDate && b.check_out === repDate);
+
+    inStay.sort((a, b) => {
+      const aBlocked = isBlockedSlotBooking(a);
+      const bBlocked = isBlockedSlotBooking(b);
+      if (aBlocked !== bBlocked) return aBlocked ? 1 : -1;
+      return (b.total_amount || 0) - (a.total_amount || 0);
+    });
+
+    const activeBk = inStay[0] || null;
+    const outBk = !activeBk ? (outToday[0] || null) : null;
+    const cancelledBk = !activeBk ? (cancelledBks[0] || null) : null;
+
+    const flatSt = statusMap[r.room_id];
+    const isMaintenance = flatSt && (flatSt.status === 'Maintenance' || flatSt.status === 'Blocked' || flatSt.status === 'Blocked-Maintenance');
+    const flatTitle = (r.nickname || r.property_name || r.room_id || 'Flat').trim();
+    const unitNo = (r.unit_no || r.room_id || '').trim();
+    const rentPerNight = r.rent_per_night || 3499;
+    const shortName = getCleanShortFlatName(r);
+
+    if (!activeBk) {
+      if (cancelledBk) cancelledCount++;
+      let outGuestNote = '';
+      let outPendingAmt = 0;
+      if (outBk) {
+        const outFin = calcBookingPaidAndPending(outBk, paidMap);
+        outPendingAmt = outFin.pending;
+        outGuestNote = (outBk.guest_name || 'Guest').trim();
+      }
+      const cancelledGuest = cancelledBk ? (cancelledBk.guest_name || 'Guest').trim() : '';
+      const cancelledReason = cancelledBk ? (cancelledBk.cancellation_reason || (cancelledBk.verification_status === 'rejected' ? 'Rejected' : 'Cancelled')).trim() : '';
+
+      if (isMaintenance) {
+        blockedCount++;
+        items.push({
+          idx: idx + 1, roomId: r.room_id, flatName: flatTitle, shortFlatName: shortName,
+          unitNo, rentPerNight, guestName: 'Blocked Slot', mobile: '—',
+          totalAmt: 0, paidAmt: 0, pendingAmt: 0, totalGuest: '—',
+          isVacant: false, isBlocked: true, cancelledGuest, cancelledReason, outGuestNote, outPendingAmt
+        });
+      } else {
+        vacantCount++;
+        items.push({
+          idx: idx + 1, roomId: r.room_id, flatName: flatTitle, shortFlatName: shortName,
+          unitNo, rentPerNight, guestName: '', mobile: '—',
+          totalAmt: 0, paidAmt: 0, pendingAmt: 0, totalGuest: '—',
+          isVacant: true, isBlocked: false, cancelledGuest, cancelledReason, outGuestNote, outPendingAmt
+        });
+      }
+      return;
+    }
+
+    const isBlocked = isBlockedSlotBooking(activeBk);
+    if (isBlocked) blockedCount++;
+    else bookedCount++;
+
+    let gName = (activeBk.guest_name || 'Guest').trim();
+    const isInfluencer = activeBk.is_review_booking || /\binfluencer\b/i.test(gName) || /\binfluencer\b/i.test(activeBk.notes || '');
+    if (isInfluencer && !/\(influencer\)/i.test(gName)) {
+      const cleanBase = gName.replace(/\s*\(?\s*influencer\s*\)?/i, '').trim();
+      gName = cleanBase ? `${cleanBase} (Influencer)` : 'Influencer';
+    }
+
+    const { total, paid, pending } = calcBookingPaidAndPending(activeBk, paidMap);
+    if (!isBlocked) {
+      if (pending > 0) totalPending += pending;
+      totalPaid += paid;
+      totalBookingAmt += total;
+    }
+
+    const phoneRaw = (activeBk.phone || activeBk.guest_phone || '').trim();
+    const cleanPhone = phoneRaw && phoneRaw !== '—' ? phoneRaw : '—';
+    const guestCount = activeBk.guests || activeBk.adults || activeBk.num_guests || 2;
+
+    items.push({
+      idx: idx + 1,
+      bookingId: activeBk.booking_id,
+      roomId: r.room_id,
+      flatName: flatTitle,
+      shortFlatName: shortName,
+      unitNo,
+      rentPerNight,
+      guestName: gName,
+      mobile: cleanPhone,
+      totalAmt: total,
+      paidAmt: paid,
+      pendingAmt: isBlocked ? 0 : pending,
+      totalGuest: guestCount,
+      isVacant: false,
+      isBlocked,
+      isInToday: activeBk.check_in === repDate
+    });
+  });
+
+  return { items, totalPending, totalPaid, totalBookingAmt, bookedCount, vacantCount, blockedCount, cancelledCount };
+}
+
+async function refreshCaretakerDeskSheet(targetDate) {
+  const repDate = targetDate || window._caretakerDeskCache?.repDate || new Date().toISOString().slice(0, 10);
+  if (typeof window.clearAllAppCaches === 'function') {
+    await window.clearAllAppCaches({ reload: false, clearDbStatus: true, silent: true });
+  } else {
+    window._caretakerDeskCache = null;
+    window._blossomStatusCache = null;
+  }
+  await openCaretakerDeskSheetModal(repDate);
+  if (window.fsn?.success) {
+    window.fsn.success('Refreshed', '✅ Database & Browser cache cleared. Live Desk Sheet updated!');
+  }
+}
+window.refreshCaretakerDeskSheet = refreshCaretakerDeskSheet;
+
+function renderCaretakerDeskModalUI(repDate) {
+  const modal = document.getElementById('caretakerDeskSheetModalOverlay');
+  if (!modal) return;
+
+  const {
+    items, totalPending, bookedCount, vacantCount, blockedCount, cancelledCount
+  } = computeCaretakerDeskItems();
+
+  const dObj = new Date(repDate);
+  const dateFormatted = dObj.toLocaleDateString('en-IN', {
+    weekday: 'short', day: '2-digit', month: 'short', year: 'numeric'
+  });
+
+  const prevDate = new Date(dObj.getTime() - 86400000).toISOString().slice(0, 10);
+  const nextDate = new Date(dObj.getTime() + 86400000).toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+
+  modal.innerHTML = `
+    <div class="modal-box" style="max-width:1160px;width:96%;max-height:92vh;display:flex;flex-direction:column;padding:0;border-radius:18px;box-shadow:0 25px 60px rgba(0,0,0,0.35);background:#F8FAFC;overflow:hidden;">
+      <div style="background:#FFFFFF;padding:14px 22px;border-bottom:1.5px solid #E2E8F0;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <div style="width:38px;height:38px;border-radius:10px;background:#FEF3C7;display:flex;align-items:center;justify-content:center;font-size:20px;">🏢</div>
+          <div>
+            <div style="font-size:16px;font-weight:900;color:#0F172A;line-height:1.2;">Caretaker Desk Sheet (${items.length} Properties)</div>
+            <div style="font-size:12px;color:#64748B;margin-top:1px;">Roost &amp; Rest Live Desk Status &bull; <strong>${dateFormatted}</strong> &bull; <strong style="color:#15803D;">${vacantCount} Available</strong></div>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;background:#F1F5F9;padding:3px 6px;border-radius:8px;border:1px solid #CBD5E1;">
+            <button onclick="openCaretakerDeskSheetModal('${prevDate}')" class="btn-sm" style="background:transparent;border:none;color:#0F172A;padding:4px 8px;cursor:pointer;font-size:12px;font-weight:700;" title="Previous Day">◀</button>
+            <input type="date" value="${repDate}" onchange="openCaretakerDeskSheetModal(this.value)" style="background:#FFFFFF;color:#0F172A;border:1px solid #CBD5E1;border-radius:6px;padding:3px 7px;font-size:11.5px;font-weight:700;cursor:pointer;">
+            <button onclick="openCaretakerDeskSheetModal('${today}')" class="btn-sm" style="background:#0F172A;border:none;color:#FFF;padding:4px 9px;margin:0 4px;border-radius:6px;font-size:11px;font-weight:800;cursor:pointer;" title="Today">Today</button>
+            <button onclick="openCaretakerDeskSheetModal('${nextDate}')" class="btn-sm" style="background:transparent;border:none;color:#0F172A;padding:4px 8px;cursor:pointer;font-size:12px;font-weight:700;" title="Next Day">▶</button>
+          </div>
+
+          <button onclick="refreshCaretakerDeskSheet('${repDate}')" class="btn-sm" style="background:#EEF2FF;color:#4338CA;border:1px solid #C7D2FE;padding:7px 12px;border-radius:8px;font-weight:800;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;" title="Clear DB & browser cache and reload live status">🔄 Clear Cache &amp; Sync</button>
+
+          <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <button onclick="printCaretakerDeskSheet('portrait')" class="btn-sm" style="background:linear-gradient(135deg, #0F172A 0%, #1E293B 100%);color:#FFF;border:none;padding:7px 12px;border-radius:8px;font-weight:800;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;box-shadow:0 2px 6px rgba(15,23,42,0.25);">🖨️ Print Vertical</button>
+            <button onclick="printCaretakerDeskSheet('landscape')" class="btn-sm" style="background:linear-gradient(135deg, #1E40AF 0%, #1D4ED8 100%);color:#FFF;border:none;padding:7px 12px;border-radius:8px;font-weight:800;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;box-shadow:0 2px 6px rgba(29,78,216,0.25);">🖨️ Print Horizontal</button>
+            <div style="display:inline-flex;align-items:center;background:#F0FDFA;border:1px solid #0F766E;border-radius:8px;overflow:hidden;">
+              <select id="deskHdDpiSelect" style="background:#FFFFFF;color:#0F766E;border:none;border-right:1px solid #99F6E4;padding:6px 6px;font-size:11.5px;font-weight:800;cursor:pointer;outline:none;">
+                <option value="500" selected>500 DPI</option>
+                <option value="1000">1000 DPI</option>
+              </select>
+              <button onclick="downloadCaretakerDeskHDImage('portrait')" id="btnDeskHdPng" class="btn-sm" style="background:#0F766E;color:#FFF;border:none;padding:7px 10px;border-radius:0;font-weight:800;font-size:11.5px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">📸 PNG ↕</button>
+              <button onclick="downloadCaretakerDeskHDImage('landscape')" id="btnDeskHdPngLand" class="btn-sm" style="background:#115E59;color:#FFF;border:none;border-left:1px solid rgba(255,255,255,0.25);padding:7px 10px;border-radius:0;font-weight:800;font-size:11.5px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">↔</button>
+            </div>
+          </div>
+
+          <button onclick="copyCaretakerDeskWhatsApp('${repDate}')" id="caretakerWaCopyBtn" class="btn-sm" style="background:#25D366;color:#FFF;border:none;padding:7px 12px;border-radius:8px;font-weight:800;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">📋 Copy WA</button>
+          <button onclick="document.getElementById('caretakerDeskSheetModalOverlay').remove()" class="btn-sm" style="background:#EF4444;color:#FFF;border:none;padding:7px 12px;border-radius:8px;font-weight:800;font-size:12px;cursor:pointer;" title="Close (ESC)">✕</button>
+        </div>
+      </div>
+
+      <div style="background:#FFFFFF;padding:8px 22px;border-bottom:1px solid #E2E8F0;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <button onclick="filterDeskCards('all')" class="desk-chip active" data-chip="all" style="padding:4px 10px;border-radius:20px;border:1px solid #0F172A;background:#0F172A;color:#FFF;font-weight:800;font-size:11.5px;cursor:pointer;">All (${items.length})</button>
+          <button onclick="filterDeskCards('busy')" class="desk-chip" data-chip="busy" style="padding:4px 10px;border-radius:20px;border:1px solid #FECACA;background:#FEF2F2;color:#DC2626;font-weight:800;font-size:11.5px;cursor:pointer;">⚠️ Busy (${bookedCount})</button>
+          <button onclick="filterDeskCards('available')" class="desk-chip" data-chip="available" style="padding:4px 10px;border-radius:20px;border:1px solid #BBF7D0;background:#F0FDF4;color:#15803D;font-weight:800;font-size:11.5px;cursor:pointer;">✅ Available (${vacantCount})</button>
+          ${blockedCount > 0 ? `<button onclick="filterDeskCards('blocked')" class="desk-chip" data-chip="blocked" style="padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;background:#F1F5F9;color:#475569;font-weight:800;font-size:11.5px;cursor:pointer;">🔒 Blocked (${blockedCount})</button>` : ''}
+          ${cancelledCount > 0 ? `<span style="padding:4px 10px;border-radius:20px;border:1px solid #FDBA74;background:#FFF7ED;color:#C2410C;font-weight:800;font-size:11.5px;">🚫 Cancelled/Freed (${cancelledCount})</span>` : ''}
+          <button onclick="filterDeskCards('dues')" class="desk-chip" data-chip="dues" style="padding:4px 10px;border-radius:20px;border:1px solid #FDE047;background:#FEFCE8;color:#A16207;font-weight:800;font-size:11.5px;cursor:pointer;">⚠️ Pending Dues</button>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:12px;font-size:12px;font-weight:800;">
+          <span style="color:${totalPending > 0 ? '#DC2626' : '#15803D'};background:${totalPending > 0 ? '#FEF2F2' : '#F0FDF4'};padding:3px 10px;border-radius:6px;border:1px solid ${totalPending > 0 ? '#FECACA' : '#BBF7D0'};">
+            ${totalPending > 0 ? `⚠️ Dues to Collect: ₹${totalPending.toLocaleString('en-IN')}` : `✅ All Payments Cleared`}
+          </span>
+        </div>
+      </div>
+
+      <div style="flex:1;overflow-y:auto;padding:16px 22px;" id="caretakerCardsContainer">
+        <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(290px, 1fr));gap:12px;" id="caretakerCardsGrid">
+          ${items.map(it => {
+            const isKhali = it.isVacant;
+            const isBlocked = it.isBlocked;
+            const isBusy = !isKhali && !isBlocked;
+            const hasPending = it.pendingAmt > 0;
+            const cardBorder = isKhali ? '#BBF7D0' : (isBlocked ? '#E2E8F0' : '#FECACA');
+            const cardBg = isKhali ? '#F0FDF4' : '#FFFFFF';
+            return `
+              <div class="caretaker-box-card" data-khali="${isKhali}" data-pending="${hasPending}" data-busy="${isBusy}" data-blocked="${isBlocked}" style="border:1.5px solid ${cardBorder};border-radius:12px;padding:12px 14px;background:${cardBg};position:relative;box-shadow:0 1px 3px rgba(0,0,0,0.03);display:flex;flex-direction:column;justify-content:space-between;">
+                <div>
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:6px;">
+                    <div>
+                      <div style="font-weight:900;font-size:14px;color:#0F172A;line-height:1.2;">${escapeHtml(it.shortFlatName)}</div>
+                      <div style="font-size:11px;color:#64748B;margin-top:1px;">Unit ${escapeHtml(it.unitNo || '-')}</div>
+                    </div>
+                    <span style="font-size:10.5px;font-weight:800;padding:2.5px 8px;border-radius:12px;display:inline-block;background:${isKhali ? '#DCFCE7' : (isBlocked ? '#F1F5F9' : '#FEF2F2')};color:${isKhali ? '#15803D' : (isBlocked ? '#475569' : '#DC2626')};border:1px solid ${isKhali ? '#86EFAC' : (isBlocked ? '#CBD5E1' : '#FECACA')};white-space:nowrap;">
+                      ${isKhali ? '✅ Available' : (isBlocked ? '🔒 Blocked' : '⚠️ Booked')}
+                    </span>
+                  </div>
+                  ${isBusy ? `
+                    <div style="margin-top:8px;padding-top:8px;border-top:1px dashed #E2E8F0;font-size:11.5px;line-height:1.65;color:#1E293B;">
+                      <div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:#64748B;font-weight:600;">Guest Name:</span><strong style="color:#0F172A;text-align:right;">${escapeHtml(it.guestName)}</strong></div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:#64748B;font-weight:600;">Mobile No:</span><strong style="color:#0284C7;">${it.mobile && it.mobile !== '—' ? `<a href="tel:${it.mobile.replace(/[^0-9+]/g,'')}" style="color:#0284C7;text-decoration:none;">${escapeHtml(it.mobile)}</a>` : '—'}</strong></div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:#64748B;font-weight:600;">Total Guest:</span><strong style="color:#0F172A;">${it.totalGuest} Guests</strong></div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px;padding-top:4px;border-top:1px dashed #F1F5F9;"><span style="color:#64748B;font-weight:600;">Total Booking Amt:</span><strong style="color:#0F172A;">₹${it.totalAmt.toLocaleString('en-IN')}</strong></div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:#64748B;font-weight:600;">Paid Amt:</span><strong style="color:#15803D;">₹${it.paidAmt.toLocaleString('en-IN')}</strong></div>
+                      <div style="margin-top:6px;padding:4px 8px;border-radius:6px;font-size:11.5px;font-weight:900;display:flex;justify-content:space-between;align-items:center;background:${hasPending ? '#FEF2F2' : '#F0FDF4'};color:${hasPending ? '#B91C1C' : '#15803D'};border:1px solid ${hasPending ? '#FECACA' : '#BBF7D0'};">
+                        <span>${hasPending ? '⚠️ Pending Payment:' : '✅ Pending Payment:'}</span>
+                        <span>₹${it.pendingAmt.toLocaleString('en-IN')} ${hasPending ? '(COLLECT)' : '(PAID)'}</span>
+                      </div>
+                    </div>
+                  ` : (isKhali ? `
+                    <div style="margin-top:14px;padding:12px 8px;border-radius:8px;background:#DCFCE7;border:1px solid #86EFAC;text-align:center;">
+                      <div style="font-size:13px;color:#15803D;font-weight:900;">🟢 FLAT KHALI HAI</div>
+                      <div style="font-size:11px;color:#166534;margin-top:2px;">No guest booked &bull; Ready for check-in</div>
+                      ${it.cancelledGuest ? `<div style="margin-top:6px;padding:3px 6px;border-radius:5px;background:#FFF7ED;border:1px solid #FDBA74;color:#9A3412;font-size:10.5px;font-weight:700;">🚫 Cancelled: ${escapeHtml(it.cancelledGuest)} (${escapeHtml(it.cancelledReason || 'No-show')})</div>` : ''}
+                      ${it.outGuestNote ? `<div style="margin-top:5px;padding:2px 6px;border-radius:5px;background:#F8FAFC;border:1px solid #CBD5E1;color:#475569;font-size:10.5px;font-weight:700;">📤 Out today: ${escapeHtml(it.outGuestNote)}${it.outPendingAmt > 0 ? ` · <span style="color:#DC2626;">Due ₹${it.outPendingAmt.toLocaleString('en-IN')}</span>` : ''}</div>` : ''}
+                    </div>
+                  ` : `
+                    <div style="margin-top:14px;padding:12px 8px;border-radius:8px;background:#F1F5F9;border:1px solid #CBD5E1;text-align:center;">
+                      <div style="font-size:13px;color:#475569;font-weight:900;">🔒 SLOT BLOCKED</div>
+                      <div style="font-size:11px;color:#64748B;margin-top:2px;">Under Maintenance / Hold</div>
+                    </div>
+                  `)}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+window.renderCaretakerDeskModalUI = renderCaretakerDeskModalUI;
+
+function filterDeskCards(type) {
+  const cards = document.querySelectorAll('.caretaker-box-card');
+  const chips = document.querySelectorAll('.desk-chip');
+  chips.forEach(c => {
+    if (c.getAttribute('data-chip') === type) {
+      c.style.background = '#0F172A'; c.style.color = '#FFFFFF'; c.style.borderColor = '#0F172A';
+    } else {
+      c.style.background = '#FFFFFF'; c.style.color = '#0F172A'; c.style.borderColor = '#CBD5E1';
+    }
+  });
+  cards.forEach(c => {
+    const isKhali = c.getAttribute('data-khali') === 'true';
+    const isPending = c.getAttribute('data-pending') === 'true';
+    const isBusy = c.getAttribute('data-busy') === 'true';
+    const isBlocked = c.getAttribute('data-blocked') === 'true';
+    let show = true;
+    if (type === 'busy') show = isBusy;
+    else if (type === 'available') show = isKhali;
+    else if (type === 'blocked') show = isBlocked;
+    else if (type === 'dues') show = isPending;
+    c.style.display = show ? 'flex' : 'none';
+  });
+}
+window.filterDeskCards = filterDeskCards;
+
+function generateCaretakerDeskSheetHTML(targetDate, orientation = 'portrait') {
+  const cache = window._caretakerDeskCache;
+  const repDate = targetDate || cache?.repDate || new Date().toISOString().slice(0, 10);
+  const { items, totalPending, bookedCount, vacantCount, blockedCount } = computeCaretakerDeskItems();
+
+  const count = items.length || 26;
+  const isLand = orientation === 'landscape';
+  const cols = isLand ? (count > 20 ? 6 : 5) : 4;
+  const rows = Math.max(1, Math.ceil(count / cols));
+  const compact26 = rows >= 7 || count > 22;
+  const sheetHeight = isLand ? '196mm' : '283mm';
+  const titleFont = isLand ? (count > 20 ? '9.8px' : '11.2px') : (compact26 ? '9.6px' : '10.8px');
+  const unitFont = isLand ? (count > 20 ? '7.2px' : '8px') : (compact26 ? '7.2px' : '7.8px');
+  const badgeFont = isLand ? (count > 20 ? '7px' : '7.8px') : (compact26 ? '6.8px' : '7.5px');
+  const detailFont = isLand ? (count > 20 ? '8px' : '9.3px') : (compact26 ? '7.8px' : '9px');
+  const detailLine = isLand ? '1.34' : (compact26 ? '1.3' : '1.45');
+  const cardPad = compact26 ? '1.4mm 1.8mm' : '2mm 2.4mm';
+  const gridGap = compact26 ? '1.6mm' : '2.2mm';
+
+  const dObj = new Date(repDate);
+  const dateFormatted = dObj.toLocaleDateString('en-IN', {
+    weekday: 'short', day: '2-digit', month: 'short', year: 'numeric'
+  });
+
+  return `
+    <style>
+      * {
+        box-sizing: border-box !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        text-rendering: geometricPrecision !important;
+        -webkit-font-smoothing: antialiased !important;
+      }
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
+        background: #FFFFFF !important;
+        color: #000000 !important;
+        width: 100% !important;
+      }
+      .a4-page-box-container {
+        width: 100% !important;
+        height: ${sheetHeight} !important;
+        margin: 0 auto !important;
+        padding: 0 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+      }
+      .box-grid-a4 {
+        flex: 1 1 auto !important;
+        display: grid !important;
+        grid-template-columns: repeat(${cols}, minmax(0, 1fr)) !important;
+        grid-template-rows: repeat(${rows}, minmax(0, 1fr)) !important;
+        gap: ${gridGap} !important;
+        width: 100% !important;
+        height: 100% !important;
+      }
+      .print-room-card {
+        border: 1.5px solid #64748B !important;
+        border-radius: 5px !important;
+        padding: ${cardPad} !important;
+        background: #FFFFFF !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+        display: flex !important;
+        flex-direction: column !important;
+        height: 100% !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+        box-sizing: border-box !important;
+      }
+      .print-room-card.is-khali {
+        border: 1.8px solid #15803D !important;
+        background: #F0FDF4 !important;
+      }
+      .print-room-card.is-busy {
+        border: 1.6px solid #DC2626 !important;
+        background: #FFFFFF !important;
+      }
+    </style>
+
+    <div class="a4-page-box-container">
+      <div style="border-bottom:2px solid #000000;padding-bottom:1.6mm;margin-bottom:1.8mm;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">
+        <div>
+          <div style="font-size:13.5px;font-weight:900;color:#000000;letter-spacing:0.35px;text-transform:uppercase;">
+            ROOST AND REST STAYS &bull; CARETAKER DESK SHEET
+          </div>
+          <div style="font-size:9.5px;color:#1E293B;font-weight:600;margin-top:0.4mm;">
+            Daily Room Status &amp; Occupancy (${isLand ? 'Landscape' : 'Portrait'}) &bull; <strong>${dateFormatted}</strong>
+          </div>
+        </div>
+        <div style="text-align:right;display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+          <span style="font-size:9px;font-weight:800;padding:2px 6px;border-radius:4px;background:#F1F5F9;color:#000000;border:1.2px solid #475569;">All: ${items.length}</span>
+          <span style="font-size:9px;font-weight:800;padding:2px 6px;border-radius:4px;background:#FEF2F2;color:#B91C1C;border:1.2px solid #DC2626;">Busy: ${bookedCount}</span>
+          <span style="font-size:9px;font-weight:800;padding:2px 6px;border-radius:4px;background:#F0FDF4;color:#15803D;border:1.2px solid #15803D;">Available: ${vacantCount}</span>
+          ${blockedCount > 0 ? `<span style="font-size:9px;font-weight:800;padding:2px 6px;border-radius:4px;background:#F1F5F9;color:#334155;border:1.2px solid #475569;">Blocked: ${blockedCount}</span>` : ''}
+          <span style="font-size:9px;font-weight:900;padding:2px 6px;border-radius:4px;background:${totalPending > 0 ? '#FEF2F2' : '#F0FDF4'};color:${totalPending > 0 ? '#991B1B' : '#15803D'};border:1.5px solid ${totalPending > 0 ? '#DC2626' : '#15803D'};">
+            ${totalPending > 0 ? `⚠️ Dues: ₹${totalPending.toLocaleString('en-IN')}` : `Dues: ₹0`}
+          </span>
+        </div>
+      </div>
+
+      <div class="box-grid-a4">
+        ${items.map(it => {
+          const isKhali = it.isVacant;
+          const isBlocked = it.isBlocked;
+          const isBusy = !isKhali && !isBlocked;
+          const hasPending = it.pendingAmt > 0;
+          const cardClass = isKhali ? 'is-khali' : (isBusy ? 'is-busy' : '');
+          return `
+            <div class="print-room-card ${cardClass}">
+              <div style="flex-shrink:0;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:2px;">
+                  <div style="min-width:0;flex:1;">
+                    <div style="font-weight:900;font-size:${titleFont};color:#000000;line-height:1.12;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(it.shortFlatName)}</div>
+                    <div style="font-size:${unitFont};color:#334155;font-weight:600;margin-top:0.2mm;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(it.unitNo || '-')}</div>
+                  </div>
+                  <span style="font-size:${badgeFont};font-weight:900;padding:1px 4px;border-radius:4px;background:${isKhali ? '#DCFCE7' : (isBlocked ? '#F1F5F9' : '#FEF2F2')};color:${isKhali ? '#14532D' : (isBlocked ? '#334155' : '#991B1B')};border:1px solid ${isKhali ? '#15803D' : (isBlocked ? '#475569' : '#DC2626')};white-space:nowrap;flex-shrink:0;">
+                    ${isKhali ? 'AVAILABLE' : (isBlocked ? 'BLOCKED' : 'BOOKED')}
+                  </span>
+                </div>
+              </div>
+              ${isBusy ? `
+                <div style="flex:1;display:flex;flex-direction:column;margin-top:1mm;padding-top:0.8mm;border-top:1px solid #94A3B8;font-size:${detailFont};line-height:${detailLine};color:#000000;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:3px;"><span style="color:#334155;font-weight:600;flex-shrink:0;">Guest:</span><strong style="color:#000000;font-weight:800;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(it.guestName)}</strong></div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:3px;"><span style="color:#334155;font-weight:600;flex-shrink:0;">Mobile:</span><strong style="color:#0369A1;font-weight:800;white-space:nowrap;">${escapeHtml(it.mobile)}</strong></div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:3px;"><span style="color:#334155;font-weight:600;flex-shrink:0;">Guests:</span><strong style="color:#000000;font-weight:800;">${it.totalGuest} ${it.totalGuest === 1 ? 'Guest' : 'Guests'}</strong></div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:0.5mm;padding-top:0.5mm;border-top:0.8px solid #CBD5E1;"><span style="color:#334155;font-weight:600;">Total:</span><strong style="color:#000000;font-weight:800;">₹${it.totalAmt.toLocaleString('en-IN')}</strong></div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:#334155;font-weight:600;">Paid:</span><strong style="color:#15803D;font-weight:800;">₹${it.paidAmt.toLocaleString('en-IN')}</strong></div>
+                  <div style="margin-top:auto;padding:1.5px 4px;border-radius:4px;font-weight:900;font-size:${detailFont};display:flex;justify-content:space-between;align-items:center;background:${hasPending ? '#FEF2F2' : '#F0FDF4'};color:${hasPending ? '#991B1B' : '#14532D'};border:1.2px solid ${hasPending ? '#DC2626' : '#15803D'};">
+                    <span>${hasPending ? 'Due:' : 'Status:'}</span>
+                    <span>₹${it.pendingAmt.toLocaleString('en-IN')} ${hasPending ? '(COLLECT)' : '(PAID)'}</span>
+                  </div>
+                </div>
+              ` : (isKhali ? `
+                <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;margin-top:1mm;padding:1.5mm;background:#DCFCE7;border:1.4px solid #15803D;border-radius:5px;text-align:center;">
+                  <div style="font-size:${compact26 ? '8.5px' : '9.5px'};color:#14532D;font-weight:900;">🟢 FLAT KHALI HAI</div>
+                  <div style="font-size:${compact26 ? '7px' : '7.8px'};color:#14532D;margin-top:0.6mm;font-weight:700;">${it.cancelledGuest ? `Cancelled: ${escapeHtml(it.cancelledGuest)}` : (it.outGuestNote ? `Out today: ${escapeHtml(it.outGuestNote)}` : 'Ready for Check-in')}</div>
+                </div>
+              ` : `
+                <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;margin-top:1mm;padding:1.5mm;background:#F8FAFC;border:1.4px solid #475569;border-radius:5px;text-align:center;">
+                  <div style="font-size:${compact26 ? '8.5px' : '9.5px'};color:#1E293B;font-weight:900;">🔒 SLOT BLOCKED</div>
+                  <div style="font-size:${compact26 ? '7px' : '7.8px'};color:#334155;margin-top:0.6mm;font-weight:600;">Hold / Maintenance</div>
+                </div>
+              `)}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+window.generateCaretakerDeskSheetHTML = generateCaretakerDeskSheetHTML;
+
+async function downloadCaretakerDeskHDImage(orientation = 'portrait', explicitDpi = null) {
+  if (typeof html2canvas === 'undefined') {
+    alert('Image renderer loading, please retry in 2 seconds.');
+    return;
+  }
+  const dpiSel = document.getElementById('deskHdDpiSelect');
+  const requestedDpi = explicitDpi || Number(dpiSel?.value || 500) || 500;
+  const btn = document.getElementById('btnDeskHdPng');
+  const btnLand = document.getElementById('btnDeskHdPngLand');
+  if (btn) { btn.disabled = true; btn.textContent = `⏳ ${requestedDpi} DPI...`; }
+  if (btnLand) { btnLand.disabled = true; }
+
+  let holder = null;
+  try {
+    const cache = window._caretakerDeskCache;
+    const repDate = cache?.repDate || new Date().toISOString().slice(0, 10);
+    const html = generateCaretakerDeskSheetHTML(repDate, orientation);
+    holder = document.createElement('div');
+    holder.style.cssText = `position:fixed;left:-99999px;top:0;width:${orientation === 'landscape' ? '297mm' : '210mm'};padding:5mm;background:#ffffff;z-index:-1;`;
+    holder.innerHTML = html;
+    document.body.appendChild(holder);
+    const target = holder.querySelector('.a4-page-box-container') || holder;
+
+    const attempts = [requestedDpi, 600, 500, 300].filter((v, i, a) => v <= requestedDpi && a.indexOf(v) === i);
+    let canvas = null;
+    let actualDpi = requestedDpi;
+
+    for (const dpi of attempts) {
+      const scale = Number((dpi / 96).toFixed(4));
+      try {
+        const c = await html2canvas(target, {
+          scale,
+          useCORS: true,
+          allowTaint: true,
+          backgroundColor: '#ffffff'
+        });
+        if (c && c.width > 0 && c.height > 0) {
+          const testBlob = await new Promise(resolve => c.toBlob(resolve, 'image/png', 1.0));
+          if (testBlob && testBlob.size > 1024) {
+            canvas = { c, blob: testBlob };
+            actualDpi = dpi;
+            break;
+          }
+        }
+      } catch (e) {
+        console.warn(`DPI ${dpi} fallback:`, e.message);
+      }
+    }
+
+    if (!canvas) throw new Error('Could not render PNG within browser canvas memory limits.');
+
+    const finalBlob = typeof window.injectPngDpiMetadata === 'function'
+      ? await window.injectPngDpiMetadata(canvas.blob, actualDpi)
+      : canvas.blob;
+
+    const url = URL.createObjectURL(finalBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Roost_Desk_Sheet_${orientation}_${repDate}_${actualDpi}DPI.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    if (window.fsn?.success) {
+      window.fsn.success(`${actualDpi} DPI Ready`, `Ultra-HD (${actualDpi} DPI) PNG downloaded!`);
+    }
+  } catch (err) {
+    alert('Could not export HD PNG: ' + err.message);
+  } finally {
+    if (holder) holder.remove();
+    if (btn) { btn.disabled = false; btn.textContent = '📸 PNG ↕'; }
+    if (btnLand) { btnLand.disabled = false; }
+  }
+}
+window.downloadCaretakerDeskHDImage = downloadCaretakerDeskHDImage;
+
+function printCaretakerDeskSheet(orientation = 'portrait') {
+  const cache = window._caretakerDeskCache;
+  const repDate = cache?.repDate || new Date().toISOString().slice(0, 10);
+  const html = generateCaretakerDeskSheetHTML(repDate, orientation);
+  const title = `Roost_Room_Status_${orientation === 'landscape' ? 'Horizontal' : 'Vertical'}_${repDate}`;
+  window.printDocumentHTML(html, title, { orientation, compactPage: true });
+}
+window.printCaretakerDeskSheet = printCaretakerDeskSheet;
+
+async function copyCaretakerDeskWhatsApp(targetDate) {
+  const cache = window._caretakerDeskCache;
+  const repDate = targetDate || cache?.repDate || new Date().toISOString().slice(0, 10);
+  const { items, totalPending, bookedCount, vacantCount } = computeCaretakerDeskItems();
+
+  const dObj = new Date(repDate);
+  const dateStr = dObj.toLocaleDateString('en-IN', {
+    weekday: 'short', day: '2-digit', month: 'short', year: 'numeric'
+  });
+
+  const lines = [
+    `🏨 *ROOST AND REST STAYS — DAILY ROOM STATUS*`,
+    `📅 *Date*: ${dateStr}`,
+    `📊 *Status*: ${bookedCount} Busy | ${vacantCount} Available`,
+    `⚠️ *Dues to Collect*: ₹${totalPending.toLocaleString('en-IN')}`,
+    `──────────────────────────`
+  ];
+
+  items.forEach(it => {
+    if (it.isVacant) {
+      lines.push(`${it.idx}. *${it.flatName}*: ✅ Available`);
+    } else if (it.isBlocked) {
+      lines.push(`${it.idx}. *${it.flatName}*: ⚠️ Busy (🔒 Blocked Slot)`);
+    } else {
+      const pendingMarker = it.pendingAmt > 0 ? ` | *Due: ₹${it.pendingAmt.toLocaleString('en-IN')}* 🔴` : ` | Paid: Full ✅`;
+      lines.push(`${it.idx}. *${it.flatName}*: ⚠️ Busy (${it.guestName}) | 📞 ${it.mobile}${pendingMarker}`);
+    }
+  });
+
+  lines.push(`──────────────────────────`);
+  const fullText = lines.join('\n');
+
+  try {
+    await navigator.clipboard.writeText(fullText);
+    const btn = document.getElementById('caretakerWaCopyBtn');
+    if (btn) {
+      const oldHtml = btn.innerHTML;
+      btn.innerHTML = '✔ Copied!';
+      btn.style.background = '#059669';
+      setTimeout(() => {
+        btn.innerHTML = oldHtml;
+        btn.style.background = '#25D366';
+      }, 2500);
+    }
+    if (window.fsn?.success) window.fsn.success('Copied!', 'WhatsApp summary copied!');
+  } catch (e) {
+    alert('Summary copied:\n\n' + fullText);
+  }
+}
+window.copyCaretakerDeskWhatsApp = copyCaretakerDeskWhatsApp;

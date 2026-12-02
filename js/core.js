@@ -2132,7 +2132,7 @@ function renderShell(content, activePage = 'bookings') {
       id: 'bookings',
       label: '📅 Bookings / Calendar',
       page: 'bookings',
-      pages: ['bookings', 'calendar', 'reports', 'pendingApprovals', 'shifts', 'guest-crm'],
+      pages: ['bookings', 'calendar', 'reports', 'pendingApprovals', 'shifts', 'guest-crm', 'desk-sheet'],
       tabs: [
         { id: 'bookings', label: '📅 Today' },
         { id: 'calendar', label: '🗓️ Calendar' },
@@ -2178,11 +2178,13 @@ function renderShell(content, activePage = 'bookings') {
       id: 'employees',
       label: '👥 HRMS & Tasks',
       page: 'employees',
-      pages: ['employees', 'attendance', 'att-summary', 'tasks', 'employee-ledger', 'advance', 'sop', 'company-advances', 'my-ledger', 'task-and-housekeeping', 'housekeeping'],
+      pages: ['employees', 'attendance', 'att-summary', 'tasks', 'employee-pay-report', 'cleaner-report', 'employee-ledger', 'advance', 'sop', 'company-advances', 'my-ledger', 'task-and-housekeeping', 'housekeeping', 'directory-manager', 'staff-directory', 'vendor-directory'],
       tabs: [
         { id: 'employees', label: '👥 Staff Roster' },
+        { id: 'directory-manager', label: '📱 Staff & Vendor CRUD' },
         { id: 'attendance', label: '📋 Attendance' },
         { id: 'tasks', label: '🧰 Tasks' },
+        { id: 'employee-pay-report', label: '💰 Employee Pay Report' },
         { id: 'employee-ledger', label: '📒 Ledgers & Advance' },
         { id: 'my-ledger', label: '💼 Cash & Receiver Ledger' }
       ]
@@ -2230,6 +2232,7 @@ function renderShell(content, activePage = 'bookings') {
     pendingApprovals: 'bookings',
     shifts: 'bookings',
     'guest-crm': 'bookings',
+    'desk-sheet': 'bookings',
 
     rooms: 'rooms',
     flats: 'rooms',
@@ -2265,6 +2268,11 @@ function renderShell(content, activePage = 'bookings') {
     'my-ledger': 'employees',
     'task-and-housekeeping': 'employees',
     housekeeping: 'employees',
+    'directory-manager': 'employees',
+    'staff-directory': 'employees',
+    'vendor-directory': 'employees',
+    'employee-pay-report': 'employees',
+    'cleaner-report': 'employees',
 
     'whatsapp-hub': 'whatsapp-hub',
     whatsapp: 'whatsapp-hub',
@@ -2670,17 +2678,15 @@ function renderShell(content, activePage = 'bookings') {
               ` : ''}
             </div>
 
+            <!-- 1-Click Caretaker Desk Sheet Print Button (A4 Box Grid) -->
+            <button type="button" class="topbar-desk-sheet-btn" onclick="typeof window.openCaretakerDeskSheetModal === 'function' ? window.openCaretakerDeskSheetModal() : (window.navigate('daily-report'), setTimeout(() => window.openCaretakerDeskSheetModal?.(), 500))" title="1-Click Caretaker Desk Sheet (A4 Single-Page Print & Ultra-HD PNG)" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg, #D97706 0%, #B45309 100%);color:#ffffff;border:none;border-radius:10px;padding:6px 13px;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 2px 6px rgba(217,119,6,0.3);white-space:nowrap;transition:all 0.15s ease;">
+              <i class="ti ti-printer"></i>
+              <span class="topbar-desk-sheet-text">🖨️ Desk Sheet</span>
+            </button>
             <!-- Combined / Multi-Booking Receipt Button -->
             <button type=button class=topbar-combined-receipt-btn onclick="window.openCombinedReceiptByDateModal ? window.openCombinedReceiptByDateModal() : (window.BOOKING_RECEIPT_ENGINE && window.BOOKING_RECEIPT_ENGINE.openCombinedReceiptByDateModal())" title="Combined Multi-Property Receipt by Mobile / Dates" style="background:#FFF7ED;border:1.5px solid #FDBA74;color:#C2410C;padding:7px 12px;border-radius:10px;font-weight:700;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
               <span style="font-size:14px;">🧾</span> <span class="topbar-combined-receipt-text">Combined Receipt</span>
             </button>
-            <!-- ⚡ Fetch / Auto-Fill Website Properties Button -->
-            ${SESSION.role !== 'caretaker' ? `
-              <button type="button" class="topbar-sync-properties-btn" onclick="window.openPropertyAutoSyncModal ? window.openPropertyAutoSyncModal() : (window.navigate('rooms'), setTimeout(() => window.openPropertyAutoSyncModal?.(), 400))" title="1-Click Fetch & Auto-Fill Properties from Website & Airbnb" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg, #EA580C 0%, #C2410C 100%);color:#ffffff;border:none;border-radius:10px;padding:6px 12px;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 2px 6px rgba(194,65,12,0.3);white-space:nowrap;transition:all 0.15s ease;">
-                <span>⚡</span>
-                <span class="topbar-sync-prop-text">Fetch Properties</span>
-              </button>
-            ` : ''}
             <!-- Primary Action Button: HomeyHuts Style Coral Red + New Booking -->
             <button type="button" class="topbar-new-booking-btn" onclick="if(window.renderAddBooking) renderAddBooking();" title="Create New Reservation">
               <span class="topbar-new-booking-icon"><i class="ti ti-plus"></i></span> <span class="topbar-new-booking-text">New Booking</span>
@@ -3214,10 +3220,16 @@ function navigate(page) {
     'tasks-and-housekeeping': () => (window.renderEmployeeTasks || renderEmployeeTasks)(),
     housekeeping: () => (window.renderEmployeeTasks || renderEmployeeTasks)(),
     'daily-report': () => (window.renderDailyReport || renderDailyReport)(),
+    'desk-sheet': () => typeof window.openCaretakerDeskSheetModal === 'function' ? window.openCaretakerDeskSheetModal() : (window.navigate('daily-report'), setTimeout(() => window.openCaretakerDeskSheetModal?.(), 500)),
     reminders: () => (window.renderReminders || renderReminders)(),
     bookings: () => (window.renderSmartManageBookings || window.renderManageBookings || renderManageBookings)(),
     'guest-crm': () => navigate('bookings'),
     employees: () => (window.renderManageEmployees || renderManageEmployees)(),
+    'directory-manager': () => (window.renderDirectoryManager || (() => {}))('staff'),
+    'staff-directory': () => (window.renderDirectoryManager || (() => {}))('staff'),
+    'vendor-directory': () => (window.renderDirectoryManager || (() => {}))('vendors'),
+    'employee-pay-report': () => (window.renderEmployeePayReport || window.renderCleanerPayReport || (() => {}))(),
+    'cleaner-report': () => (window.renderEmployeePayReport || window.renderCleanerPayReport || (() => {}))(),
     tasks: () => {
       window._taskStatusFilter = 'ALL';
       window._taskStaffFilter = 'ALL';
@@ -6136,6 +6148,86 @@ if (typeof autoCheckout === 'function') {
 }
 
 // ═══════════════════════════════════════════════════════════
+// 🧹 GLOBAL DATABASE & BROWSER MEMORY CACHE CLEANER (ROOST AND REST)
+// ═══════════════════════════════════════════════════════════
+window.clearAllAppCaches = async function({ reload = false, clearDbStatus = true, silent = false } = {}) {
+  try {
+    window._caretakerDeskCache = null;
+    window._blossomStatusCache = null;
+    window._allBookings = null;
+    window._rawBookingsList = null;
+    window._bkPaidMap = null;
+    window._cashHoldersCache = null;
+    window._lastSync = '';
+    if (window._sbkState) {
+      window._sbkState.cachedBookings = [];
+      window._sbkState.cachedPaidMap = {};
+    }
+    if (window.HYBRID_SYNC) {
+      window.HYBRID_SYNC.mergedBookings = [];
+    }
+
+    const staleKeys = [
+      'uh_caretaker_rooms',
+      'uh_deleted_bookings_vault',
+      'uh_user_activity_logs',
+      'uh_notif_history',
+      'uh_last_page',
+      'ical_last_sync',
+      'uhhs_my_bookings',
+      'uh_page_visits',
+      'uh_latest_login_alert',
+      'roost_properties_cache',
+      'all_properties_cache',
+      'rooms_cache'
+    ];
+    try {
+      staleKeys.forEach(k => localStorage.removeItem(k));
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith('roost_cache_') || k.startsWith('uhhs_cache_') || k.startsWith('uh_cache_'))) {
+          localStorage.removeItem(k);
+        }
+      }
+    } catch (e) {}
+    try { sessionStorage.clear(); } catch (e) {}
+
+    if (typeof caches !== 'undefined') {
+      try {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      } catch (e) {}
+    }
+    if ('serviceWorker' in navigator) {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) {
+          if (reg.active) reg.active.postMessage({ type: 'CLEAR_ALL_CACHES' });
+          await reg.update();
+        }
+      } catch (e) {}
+    }
+
+    if (clearDbStatus && typeof autoCheckout === 'function') {
+      try {
+        await autoCheckout();
+      } catch (e) { console.warn('DB flats_status sync warning:', e); }
+    }
+
+    if (!silent && window.fsn?.success) {
+      window.fsn.success('Cache Cleared', '✅ Database & browser cache cleared cleanly.');
+    }
+    if (reload) {
+      window.location.reload();
+    }
+    return true;
+  } catch (err) {
+    console.warn('clearAllAppCaches warning:', err);
+    return false;
+  }
+};
+
+// ═══════════════════════════════════════════════════════════
 // 💰 UNIVERSAL CASH HOLDERS DROPDOWN
 // ═══════════════════════════════════════════════════════════
 
@@ -6551,8 +6643,14 @@ window.printDocumentHTML = function(htmlContent, title = 'Document', options = {
   let extractedStyles = '';
   const styleMatches = cleanHtml.match(/<style[^>]*>[\s\S]*?<\/style>/gi);
   if (styleMatches) {
-    extractedStyles = styleMatches.join('\n');
+    extractedStyles = styleMatches
+      .join('\n')
+      .replace(/@page\s*\{[^}]*\}/gi, '');
   }
+  const pageSizeRule = options.orientation === 'landscape'
+    ? 'A4 landscape'
+    : (options.orientation === 'portrait' ? 'A4 portrait' : 'auto');
+  const bodyPrintPadding = options.compactPage ? '4mm 5mm' : '8mm 10mm';
 
   const bodyMatch = cleanHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
   if (bodyMatch) {
@@ -6863,7 +6961,42 @@ window.printDocumentHTML = function(htmlContent, title = 'Document', options = {
     }
   }
 
-  window.downloadPrintDocAsImage = async function(title) {
+  window.injectPngDpiMetadata = async function(pngBlob, dpi = 500) {
+    try {
+      const buf = await pngBlob.arrayBuffer();
+      const src = new Uint8Array(buf);
+      if (src.length < 34 || src[0] !== 137 || src[1] !== 80 || src[2] !== 78 || src[3] !== 71) {
+        return pngBlob;
+      }
+      const ppm = Math.round(dpi / 0.0254);
+      const physChunk = new Uint8Array(21);
+      const view = new DataView(physChunk.buffer);
+      view.setUint32(0, 9, false);
+      physChunk[4] = 112; physChunk[5] = 72; physChunk[6] = 89; physChunk[7] = 115; // 'pHYs'
+      view.setUint32(8, ppm, false);
+      view.setUint32(12, ppm, false);
+      physChunk[16] = 1; // unit = meter
+
+      let crc = 0xffffffff;
+      for (let i = 4; i < 17; i++) {
+        crc ^= physChunk[i];
+        for (let b = 0; b < 8; b++) {
+          crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+        }
+      }
+      view.setUint32(17, (crc ^ 0xffffffff) >>> 0, false);
+
+      const out = new Uint8Array(src.length + physChunk.length);
+      out.set(src.subarray(0, 33), 0);
+      out.set(physChunk, 33);
+      out.set(src.subarray(33), 33 + physChunk.length);
+      return new Blob([out], { type: 'image/png' });
+    } catch (e) {
+      return pngBlob;
+    }
+  };
+
+  window.downloadPrintDocAsImage = async function(title, targetDpi = 500) {
     const el = document.getElementById('uhhPrintCardInner');
     if (!el) return;
     if (typeof html2canvas === 'undefined') {
@@ -6871,16 +7004,31 @@ window.printDocumentHTML = function(htmlContent, title = 'Document', options = {
       return;
     }
     try {
-      const canvas = await html2canvas(el, {
-        scale: 2.5,
-        useCORS: true,
-        allowTaint: true,
-        backgroundColor: '#ffffff'
-      });
-      canvas.toBlob((blob) => {
+      const dpiList = [targetDpi, 500, 300].filter((v, i, a) => a.indexOf(v) === i);
+      let canvas = null;
+      let usedDpi = 300;
+      for (const dpi of dpiList) {
+        const sc = Number((dpi / 96).toFixed(4));
+        try {
+          const c = await html2canvas(el, {
+            scale: sc,
+            useCORS: true,
+            allowTaint: true,
+            backgroundColor: '#ffffff'
+          });
+          if (c && c.width > 0 && c.height > 0) {
+            canvas = c;
+            usedDpi = dpi;
+            break;
+          }
+        } catch (err) {}
+      }
+      if (!canvas) throw new Error('Canvas limit exceeded');
+      canvas.toBlob(async (blob) => {
         if (!blob) return;
-        const filename = `${String(title || 'Roost_Document').replace(/[\s\/:*?"<>|]/g, '_')}.png`;
-        const file = new File([blob], filename, { type: 'image/png' });
+        const hdBlob = await window.injectPngDpiMetadata(blob, usedDpi);
+        const filename = `${String(title || 'Roost_Document').replace(/[\s\/:*?"<>|]/g, '_')}_${usedDpi}DPI.png`;
+        const file = new File([hdBlob], filename, { type: 'image/png' });
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           navigator.share({
             files: [file],
@@ -6888,7 +7036,7 @@ window.printDocumentHTML = function(htmlContent, title = 'Document', options = {
           }).catch(() => {});
           return;
         }
-        const url = URL.createObjectURL(blob);
+        const url = URL.createObjectURL(hdBlob);
         const a = document.createElement('a');
         a.href = url;
         a.download = filename;
@@ -6896,8 +7044,8 @@ window.printDocumentHTML = function(htmlContent, title = 'Document', options = {
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        if (window.fsn?.success) fsn.success('Saved', 'Document image saved!');
-      }, 'image/png');
+        if (window.fsn?.success) fsn.success('Saved', `Document saved at ${usedDpi} DPI!`);
+      }, 'image/png', 1.0);
     } catch(err) {
       console.error('Image capture error:', err);
       alert('Could not generate image: ' + err.message);
@@ -6941,7 +7089,7 @@ window.printDocumentHTML = function(htmlContent, title = 'Document', options = {
         <title>${escapeHtml(cleanTitle)}</title>
         <style>
           @page {
-            size: auto;
+            size: ${pageSizeRule};
             margin: 0 !important; /* Zero margin suppresses about:blank URL footer in Chrome/Edge/Safari */
           }
           * {
@@ -6958,16 +7106,16 @@ window.printDocumentHTML = function(htmlContent, title = 'Document', options = {
             width: 100% !important;
           }
           body {
-            padding: 8mm 10mm !important; /* Safe printable padding inside page */
+            padding: ${bodyPrintPadding} !important; /* Safe printable padding inside page */
           }
           @media print {
             @page {
-              size: auto;
+              size: ${pageSizeRule};
               margin: 0 !important;
             }
             html, body {
               margin: 0 !important;
-              padding: 8mm 10mm !important;
+              padding: ${bodyPrintPadding} !important;
             }
             .no-print {
               display: none !important;

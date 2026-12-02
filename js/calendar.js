@@ -202,18 +202,7 @@ async function renderReports() {
     renderReports();
   };
 
-  const ROOM_SLUG_MAP = {
-    'GOM-101': 'redrose-palace', 'GOM-102': 'black-beauty',
-    'GOM-201': 'the-dark-blue',  'GOM-202': 'the-brown',
-    'GOM-301': 'the-light-green','GOM-401': 'the-nawabi-stay',
-    'GOM-501': 'starlight-blue', 'GOM-302': 'the-unique',
-    'GOM-402': 'the-tehzeeb-nest', 'Flat 402': 'the-tehzeeb-nest',
-    'VIL-104': 'the-green-house','VIL-103': 'the-pink-house',
-    'VIL-105': 'the-yellow-house','VIL-106': 'green-forest',
-    'VIL-108': 'pink-paradise',  'LUL-402': 'celebrity-garden',
-    'VIL-101': 'gomti-grand-villa','VIL-102': 'royal-white-house',
-    'VIL-107': 'the-velvet-house', 'LUL-101': 'the-luxe-haven'
-  };
+  const ROOM_SLUG_MAP = {};
 
   const getPropThumb = (r) => {
     const photo = (typeof window.getRoostPropertyCover === 'function')
@@ -655,7 +644,7 @@ async function renderReports() {
           <button type="button" class="btn-cal-nav" onclick="chMo(-1)" title="Previous Month" style="border:none;background:transparent;padding:6px 12px;font-size:13px;font-weight:800;color:#0F172A;cursor:pointer;border-radius:6px;">‹</button>
           <button type="button" class="btn-cal-nav" onclick="calGoToday()" title="Current Month" style="border:none;background:#FFFFFF;padding:6px 14px;font-size:11.5px;font-weight:800;color:#92400E;cursor:pointer;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">Today</button>
           <button type="button" class="btn-cal-nav" onclick="chMo(1)" title="Next Month" style="border:none;background:transparent;padding:6px 12px;font-size:13px;font-weight:800;color:#0F172A;cursor:pointer;border-radius:6px;">›</button>
-          <button type="button" class="btn-cal-nav" onclick="renderReports()" title="Refresh live data" style="border:none;background:transparent;padding:6px 8px;font-size:12px;color:#475569;cursor:pointer;border-radius:6px;border-left:1px solid #E2E8F0;margin-left:2px;">🔄</button>
+          <button type="button" class="btn-cal-nav" onclick="calTriggerManualSync(this)" title="Refresh live data &amp; sync Airbnb/OTA calendar" style="border:none;background:transparent;padding:6px 8px;font-size:12px;color:#475569;cursor:pointer;border-radius:6px;border-left:1px solid #E2E8F0;margin-left:2px;">🔄</button>
         </div>
       </div>
 
@@ -863,18 +852,7 @@ async function renderReports() {
     }
 
     // Resolve cover image path: prefer slug from DB, fallback to room_id-based slug map
-    const ROOM_SLUG_MAP = {
-      'GOM-101': 'redrose-palace', 'GOM-102': 'black-beauty',
-      'GOM-201': 'the-dark-blue',  'GOM-202': 'the-brown',
-      'GOM-301': 'the-light-green','GOM-401': 'the-nawabi-stay',
-      'GOM-501': 'starlight-blue', 'GOM-302': 'the-unique',
-      'GOM-402': 'the-tehzeeb-nest', 'Flat 402': 'the-tehzeeb-nest',
-      'VIL-104': 'the-green-house','VIL-103': 'the-pink-house',
-      'VIL-105': 'the-yellow-house','VIL-106': 'green-forest',
-      'VIL-108': 'pink-paradise',  'LUL-402': 'celebrity-garden',
-      'VIL-101': 'gomti-grand-villa','VIL-102': 'royal-white-house',
-      'VIL-107': 'the-velvet-house', 'LUL-101': 'the-luxe-haven'
-    };
+    const ROOM_SLUG_MAP = {};
     const thumbSrc = (typeof window.getRoostPropertyCover === 'function')
       ? window.getRoostPropertyCover(r)
       : (r.cover_image || (window.ROOST_PROPERTY_IMAGES && (window.ROOST_PROPERTY_IMAGES[r.room_id] || window.ROOST_PROPERTY_IMAGES[r.unit_no])) || '');
@@ -2283,6 +2261,34 @@ function downloadFYData() {
   csv += `\n"ROOST AND REST STAYS"\n"roostandrest.github.io"\n""\n`;
   window.exportCSV(csv, `Financial_${d.label}.csv`);
 }
+
+window.calTriggerManualSync = async function(btn) {
+  if (btn) {
+    btn.style.display = 'inline-block';
+    btn.style.transition = 'transform 0.6s ease';
+    btn.style.transform = 'rotate(360deg)';
+  }
+  if (window.fsn) fsn.info('Syncing Calendar', 'Fetching live Airbnb & OTA calendar blocks...');
+  try {
+    if (window.ICAL_SYNC && typeof window.ICAL_SYNC.syncAll === 'function') {
+      const res = await window.ICAL_SYNC.syncAll();
+      if (window.fsn) {
+        if (res && res.created > 0) {
+          fsn.success('Sync Complete', `Updated ${res.created} calendar block(s) from Airbnb.`);
+        } else {
+          fsn.success('All Synced', 'All calendar dates and blocks are up to date.');
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('[Calendar] Manual sync error:', e);
+  } finally {
+    if (btn) {
+      setTimeout(() => { btn.style.transform = ''; }, 600);
+    }
+  }
+  if (typeof renderReports === 'function') renderReports();
+};
 
 window.renderReports = renderReports;
 window.renderCalendar = renderReports;

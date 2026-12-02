@@ -1,5 +1,5 @@
-const CACHE_NAME = 'roost-live-v638';
-const RUNTIME_CACHE = 'roost-runtime-v638';
+const CACHE_NAME = 'roost-live-v639';
+const RUNTIME_CACHE = 'roost-runtime-v639';
 
 const CORE_ASSETS = [
   './',
@@ -20,6 +20,7 @@ const CORE_ASSETS = [
   './js/user-audit.js',
   './js/airbnb-audit-data.js',
   './js/dashboard.js',
+  './js/daily-report.js',
   './js/calendar.js',
   './js/bookings.js',
   './js/smart-bookings.js',
@@ -29,6 +30,7 @@ const CORE_ASSETS = [
   './js/ca-audit-pack.js',
   './js/properties.js',
   './js/employees.js',
+  './js/directory-manager.js',
   './js/expenses.js',
   './js/store.js',
   './js/maintenance.js',
@@ -236,13 +238,24 @@ self.addEventListener('notificationclick', event => {
 });
 
 self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+    return;
+  }
+  if (event.data && event.data.type === 'CLEAR_ALL_CACHES') {
+    event.waitUntil((async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k)));
+    })());
+    return;
+  }
   if (event.data && event.data.type === 'SHOW_NATIVE_NOTIF') {
     const n = event.data.payload || {};
     self.registration.showNotification(n.title || 'Roost And Rest Stays', {
       body: n.body || n.message || '',
       icon: n.icon || '/assets/icon-192.png',
       badge: '/assets/logo.png',
-      tag: n.tag || ('uhhs-' + Date.now()),
+      tag: n.tag || ('roost-' + Date.now()),
       data: n,
       vibrate: [100, 50, 100],
       requireInteraction: false
