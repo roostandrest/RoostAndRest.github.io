@@ -339,6 +339,16 @@
       action: () => window.openDailyReportShortcut()
     },
     {
+      id: 'caretakerDeskSheet',
+      type: 'menu',
+      group: 'Reports & Analytics',
+      icon: '🖨️',
+      title: 'Caretaker Desk Sheet (A4 Daily Print)',
+      sub: 'Single-page A4 daily room occupancy, guest contacts & pending dues for desk pinning',
+      keywords: ['caretaker', 'desk sheet', 'a4 print', 'room occupancy', 'khali', 'daily print', 'front desk', 'desk report', 'caretaker report', 'print a4'],
+      action: () => typeof window.openCaretakerDeskSheetModal === 'function' ? window.openCaretakerDeskSheetModal() : (window.navigate('daily-report'), setTimeout(() => window.openCaretakerDeskSheetModal?.(), 500))
+    },
+    {
       id: 'blossomWhatsAppStatus',
       type: 'menu',
       group: 'Reports & Analytics',
@@ -874,7 +884,7 @@
     try {
       if (window.sb) {
         const { data: bks } = await window.sb.from('guest_register')
-          .select('booking_id, guest_name, phone, room_id, check_in, check_out, total_amount, rooms(nickname, property_name, unit_no)')
+          .select('booking_id, guest_name, phone, room_id, check_in, check_out, total_amount, booking_mode, airbnb_confirmation_code, payment_status, rooms(nickname, property_name, unit_no)')
           .neq('is_cancelled', true)
           .order('check_in', { ascending: false })
           .limit(40);
@@ -1383,9 +1393,11 @@
     // Check if user is typing in a form input, textarea, select, or contenteditable
     const targetTag = (e.target?.tagName || '').toUpperCase();
     const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetTag) ||
-                     e.target?.isContentEditable ||
-                     e.target?.getAttribute('contenteditable') === 'true' ||
-                     e.target?.getAttribute('role') === 'textbox';
+                     Boolean(e.target?.isContentEditable) ||
+                     (typeof e.target?.getAttribute === 'function' && (
+                       e.target.getAttribute('contenteditable') === 'true' ||
+                       e.target.getAttribute('role') === 'textbox'
+                     ));
 
     // Key matchers compatible across iPadOS Safari, macOS, Windows, Android
     // Note: On iPadOS Safari, Option+N is a Dead key (~), Option+D is ∂, Option+P is π, etc.
@@ -1453,6 +1465,11 @@
       if (isKeyF) {
         e.preventDefault();
         window.openFlatsShortcut();
+        return;
+      }
+      if (isKeyR) {
+        e.preventDefault();
+        window.openDailyReportShortcut();
         return;
       }
       if (isKeyT) {
@@ -1540,9 +1557,10 @@
         window.openCommandPalette();
         return;
       }
-      // e -> Expenses page (If a booking drawer/modal is open, E edits it; otherwise E goes directly to Expenses!)
+      // e -> Expenses page (If a booking drawer is open, E edits it; otherwise E goes directly to Expenses!)
       if (isKeyE) {
-        if (window._currentDrawerBookingId || document.getElementById('sbkDrawerOverlay')) {
+        const hasOpenDrawer = Boolean(document.querySelector('#sbkDrawerContainer .sbk-drawer') || document.getElementById('sbkDrawerOverlay'));
+        if (hasOpenDrawer && window._currentDrawerBookingId) {
           e.preventDefault();
           if (typeof window.editCurrentSelectedBooking === 'function') {
             window.editCurrentSelectedBooking();
@@ -1554,9 +1572,17 @@
         else window.openExpensesShortcut();
         return;
       }
-      // s -> Save Booking (when viewing a form/modal)
+      // s -> Save Booking / Payment (when viewing a form/modal)
       if (isKeyS) {
-        if (document.getElementById('smartSaveBtn') || document.getElementById('saveBtn') || document.getElementById('btnSaveBookingId')) {
+        if (
+          document.getElementById('smartSaveBtn') ||
+          document.getElementById('btnSaveMultiBooking') ||
+          document.getElementById('saveBtn') ||
+          document.getElementById('updateBtn') ||
+          document.getElementById('btnSaveBookingId') ||
+          document.getElementById('btnUpdatePaySave') ||
+          document.querySelector('button[onclick*="savePaymentModal"]')
+        ) {
           e.preventDefault();
           if (typeof window.triggerSaveBookingShortcut === 'function') {
             window.triggerSaveBookingShortcut();
@@ -1598,6 +1624,11 @@
       if (isKeyF) {
         e.preventDefault();
         window.openFlatsShortcut();
+        return;
+      }
+      if (isKeyR) {
+        e.preventDefault();
+        window.openDailyReportShortcut();
         return;
       }
       // t -> Tasks
@@ -1659,12 +1690,19 @@
         window.openExpensesShortcut();
         return;
       }
+      // r -> Daily Operations Report
+      if (isKeyR) {
+        e.preventDefault();
+        window.openDailyReportShortcut();
+        return;
+      }
     }
   }, { capture: true });
 
   // Expose global action helpers for Edit & Save booking shortcuts
   window.editCurrentSelectedBooking = function() {
-    const bkId = window._currentDrawerBookingId || window._sbkState?.drawerBookingId;
+    const hasOpenDrawer = Boolean(document.querySelector('#sbkDrawerContainer .sbk-drawer') || document.getElementById('sbkDrawerOverlay'));
+    const bkId = hasOpenDrawer ? (window._currentDrawerBookingId || window._sbkState?.drawerBookingId) : getCurrentlyActiveBookingId();
     if (bkId) {
       if (typeof window.drawerEditBooking === 'function') {
         window.drawerEditBooking(bkId);
@@ -1677,28 +1715,51 @@
   };
 
   window.triggerSaveBookingShortcut = function() {
-    // 1. Smart Booking wizard save button
+    // 1. Payment modal save button (if open on top)
+    const editPaySave = document.getElementById('btnUpdatePaySave');
+    if (editPaySave && !editPaySave.disabled) {
+      editPaySave.click();
+      return;
+    }
+    const addPaySave = document.querySelector('button[onclick*="savePaymentModal"]');
+    if (addPaySave && !addPaySave.disabled) {
+      addPaySave.click();
+      return;
+    }
+    // 2. Smart Booking wizard save button (Single or Multi)
     const smartSave = document.getElementById('smartSaveBtn');
     if (smartSave && !smartSave.disabled) {
       smartSave.click();
       return;
     }
-    // 2. Standard booking save button
+    const multiSave = document.getElementById('btnSaveMultiBooking');
+    if (multiSave && !multiSave.disabled) {
+      multiSave.click();
+      return;
+    }
+    // 3. Classic New / Edit booking save button
     const standardSave = document.getElementById('saveBtn');
     if (standardSave && !standardSave.disabled) {
       standardSave.click();
       return;
     }
-    // 3. Direct booking ID save button
+    const updateSave = document.getElementById('updateBtn');
+    if (updateSave && !updateSave.disabled) {
+      updateSave.click();
+      return;
+    }
+    // 4. Direct booking ID save button
     const idSave = document.getElementById('btnSaveBookingId');
     if (idSave && !idSave.disabled) {
       idSave.click();
       return;
     }
     // Fallback: functions
-    if (typeof window.saveSmartBooking === 'function') {
+    if (typeof window.saveSmartBooking === 'function' && document.getElementById('roomId')) {
       window.saveSmartBooking();
-    } else if (typeof window.saveBooking === 'function') {
+    } else if (typeof window.saveMultiSmartBooking === 'function' && document.getElementById('multiTotalAmount')) {
+      window.saveMultiSmartBooking();
+    } else if (typeof window.saveBooking === 'function' && document.getElementById('guestName')) {
       window.saveBooking();
     }
   };

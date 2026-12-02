@@ -6290,17 +6290,27 @@ window.openDeletedBookingsVaultModal = async function() {
 // ============ PAYMENT MODAL ============
 
 
-// ═══ Cash Book: Payment Received By helpers (uses cash_holders + employees) ═══
+// ═══ Cash Book: Payment Received By helpers (uses custom receivers + employees) ═══
 async function loadReceiveByHolders() {
   if (window._receiveHoldersCache) return window._receiveHoldersCache;
-  
-  const [customList, { data: emps }] = await Promise.all([
-    (typeof window.getRoostCustomReceivers === 'function') 
-      ? window.getRoostCustomReceivers() 
-      : Promise.resolve([]),
-    sb.from('employees').select('name, role').eq('status', 'Active')
-  ]);
-  
+
+  let customList = [];
+  let emps = [];
+  try {
+    const [cRes, eRes] = await Promise.all([
+      (typeof window.getRoostCustomReceivers === 'function')
+        ? window.getRoostCustomReceivers().catch(() => [])
+        : Promise.resolve([]),
+      (typeof sb !== 'undefined' && sb)
+        ? sb.from('employees').select('name, role').eq('status', 'Active').then(r => r?.data || []).catch(() => [])
+        : Promise.resolve([])
+    ]);
+    customList = Array.isArray(cRes) ? cRes : [];
+    emps = Array.isArray(eRes) ? eRes : [];
+  } catch (e) {
+    console.warn('loadReceiveByHolders fallback:', e);
+  }
+
   const excludeRoles = ['Cleaning Staff', 'Maid', 'Dusting & Bedding'];
   const staffEmpNames = (emps || [])
     .filter(e => !excludeRoles.includes(e.role))
@@ -6417,9 +6427,10 @@ window.onPayModeChange = async function() {
   const receivedByEl = document.getElementById('payReceivedBy');
   const custom = document.getElementById('payReceivedByCustom');
   if (!receivedByEl) return;
-  let curr = (mode === 'Cash') ? 'Anwar OD' : 'Roost and Rest';
+  const curr = typeof window.getReceiverValue === 'function'
+    ? window.getReceiverValue('payReceivedBy', 'payReceivedByCustom')
+    : (receivedByEl.value || '');
   await window.populateReceivedByDropdown(receivedByEl, mode, curr, custom);
-  receivedByEl.value = curr;
 };
 
 // ═══ Security Deposit Dropdown Handlers (New & Edit Booking) ═══
@@ -9272,15 +9283,22 @@ window.toggleSecurityDepositBox = function() {
   const chk = document.getElementById('hasSecurityDeposit');
   const box = document.getElementById('securityDepositBox');
   if (box) box.style.display = chk && chk.checked ? 'block' : 'none';
-  if (chk && chk.checked && typeof loadReceiveByHolders === 'function') {
-    loadReceiveByHolders().then(data => {
-      const el = document.getElementById('secReceivedBy');
-      if (!el) return;
-      const curr = el.value || 'Anwar';
-      const allHolders = [...(data.owners || []), ...(data.manager || []), ...(data.employees || [])];
-      el.innerHTML = '<option value="">-- Select Receiver --</option>' +
-        allHolders.map(h => `<option value="${escapeHtml(h)}" ${h === curr ? 'selected' : ''}>${escapeHtml(h)}</option>`).join('');
-    });
+  if (chk && chk.checked) {
+    const el = document.getElementById('secReceivedBy');
+    const custom = document.getElementById('secReceivedByCustom');
+    const mode = document.getElementById('secMode')?.value || 'UPI';
+    if (el && typeof window.populateReceivedByDropdown === 'function') {
+      const curr = typeof window.getReceiverValue === 'function' ? window.getReceiverValue('secReceivedBy', 'secReceivedByCustom') : (el.value || '');
+      window.populateReceivedByDropdown(el, mode, curr, custom);
+    } else if (typeof loadReceiveByHolders === 'function') {
+      loadReceiveByHolders().then(data => {
+        if (!el) return;
+        const curr = el.value || data.defaultOD || 'Anwar-OD';
+        const allHolders = [...new Set([data.company, data.defaultOD, ...(data.custom || []), ...(data.employees || [])].filter(Boolean))];
+        el.innerHTML = '<option value="">-- Select Receiver --</option>' +
+          allHolders.map(h => `<option value="${escapeHtml(h)}" ${h === curr ? 'selected' : ''}>${escapeHtml(h)}</option>`).join('');
+      });
+    }
   }
 };
 

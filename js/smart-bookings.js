@@ -2936,9 +2936,10 @@ async function renderSmartAddBooking(prefillOpts) {
             </div>
             <div class="form-group">
               <label style="font-weight:700;" id="smartAdvReceivedByLabel">💰 Received By *</label>
-              <select id="advReceivedBy" style="font-weight:600;">
+              <select id="advReceivedBy" onchange="if(window.onReceiverDropdownChange) onReceiverDropdownChange(this, 'advReceivedByCustom')" style="font-weight:600;">
                 <option value="">-- Select Team Member --</option>
               </select>
+              <input id="advReceivedByCustom" type="text" placeholder="Type custom receiver name..." style="display:none;margin-top:6px;width:100%;padding:8px;border-radius:6px;border:1px solid #CBD5E1;" />
             </div>
           </div>
 
@@ -3098,9 +3099,10 @@ async function renderSmartAddBooking(prefillOpts) {
             </div>
             <div class="form-group">
               <label style="font-weight:700;" id="smartAdvReceivedByLabel">💰 Received By *</label>
-              <select id="advReceivedBy" style="font-weight:600;">
+              <select id="advReceivedBy" onchange="if(window.onReceiverDropdownChange) onReceiverDropdownChange(this, 'advReceivedByCustom')" style="font-weight:600;">
                 <option value="">-- Select Team Member --</option>
               </select>
+              <input id="advReceivedByCustom" type="text" placeholder="Type custom receiver name..." style="display:none;margin-top:6px;width:100%;padding:8px;border-radius:6px;border:1px solid #CBD5E1;" />
             </div>
           </div>
 
@@ -3214,7 +3216,7 @@ async function renderSmartAddBooking(prefillOpts) {
                 </div>
                 <div class="form-group">
                   <label style="font-weight:700;font-size:12px;color:#166534;">Payment Mode</label>
-                  <select id="secMode" style="font-weight:600;">
+                  <select id="secMode" onchange="window.onSmartSecModeChange && window.onSmartSecModeChange(this.value)" style="font-weight:600;">
                     <option value="UPI">📱 UPI / QR</option>
                     <option value="Cash">💵 Cash</option>
                     <option value="Bank">🏦 Bank Transfer</option>
@@ -3222,9 +3224,10 @@ async function renderSmartAddBooking(prefillOpts) {
                 </div>
                 <div class="form-group">
                   <label style="font-weight:700;font-size:12px;color:#166534;">Kisko mila payment?</label>
-                  <select id="secReceivedBy" style="font-weight:600;">
+                  <select id="secReceivedBy" onchange="if(window.onReceiverDropdownChange) onReceiverDropdownChange(this, 'secReceivedByCustom')" style="font-weight:600;">
                     <option value="">-- Select Member / Receiver --</option>
                   </select>
+                  <input id="secReceivedByCustom" type="text" placeholder="Type custom receiver name..." style="display:none;margin-top:6px;width:100%;padding:8px;border-radius:6px;border:1px solid #CBD5E1;" />
                 </div>
               </div>
               <div style="font-size:11.5px;color:#15803D;margin-top:8px;">
@@ -3338,12 +3341,12 @@ async function renderSmartAddBooking(prefillOpts) {
   // Initialize helpers
   if (wizardMode === 'multi') {
     window.onMultiDateChange();
-    window.loadSmartReceivers();
+    window.loadSmartReceivers(pre.advReceivedBy || '');
   } else {
     window.triggerLiveRadarCheck();
     window.suggestDefaultPrice();
     window.recalcSmartPrice();
-    window.loadSmartReceivers();
+    window.loadSmartReceivers(pre.advReceivedBy || '');
   }
 }
 
@@ -3613,6 +3616,12 @@ window.recalcSmartPrice = function() {
   const advRow = document.getElementById('smartAdvDetailsRow');
   if (advRow) {
     advRow.style.display = adv > 0 ? 'grid' : 'none';
+    if (adv > 0) {
+      const advSel = document.getElementById('advReceivedBy');
+      if (advSel && advSel.options.length <= 1 && typeof window.loadSmartReceivers === 'function') {
+        window.loadSmartReceivers();
+      }
+    }
   }
 };
 
@@ -3721,29 +3730,71 @@ window.reusePastGuestIds = async function(phone) {
   }
 };
 
-window.loadSmartReceivers = async function() {
+async function _persistSmartCustomReceiver(rName) {
+  if (!rName || /^(company|airbnb|company \/ airbnb|anwar|anwar-od|anwar od)$/i.test(rName)) return;
+  if (typeof window.getRoostCustomReceivers !== 'function' || typeof window.persistRoostCustomReceivers !== 'function') return;
+  try {
+    const currentList = await window.getRoostCustomReceivers();
+    if (!currentList.includes(rName)) {
+      currentList.push(rName);
+      await window.persistRoostCustomReceivers(currentList);
+    }
+  } catch (e) {}
+}
+
+window.loadSmartReceivers = async function(preferredAdvVal = '', preferredSecVal = '') {
   const sel = document.getElementById('advReceivedBy');
   const secSel = document.getElementById('secReceivedBy');
   if (!sel && !secSel) return;
 
+  const advMode = document.getElementById('advMode')?.value || 'UPI';
+  const secMode = document.getElementById('secMode')?.value || 'UPI';
+  const advCustom = document.getElementById('advReceivedByCustom');
+  const secCustom = document.getElementById('secReceivedByCustom');
+
+  if (typeof window.populateReceivedByDropdown === 'function') {
+    try {
+      const currAdv = preferredAdvVal || (typeof window.getReceiverValue === 'function' ? window.getReceiverValue('advReceivedBy', 'advReceivedByCustom') : (sel?.value || ''));
+      const currSec = preferredSecVal || (typeof window.getReceiverValue === 'function' ? window.getReceiverValue('secReceivedBy', 'secReceivedByCustom') : (secSel?.value || ''));
+      if (sel) await window.populateReceivedByDropdown(sel, advMode, currAdv, advCustom);
+      if (secSel) await window.populateReceivedByDropdown(secSel, secMode, currSec, secCustom);
+      if ((!sel || sel.options.length > 1) && (!secSel || secSel.options.length > 1)) return;
+    } catch (e) {
+      console.warn('populateReceivedByDropdown fallback in smart-bookings:', e);
+    }
+  }
+
   let optionsHtml = '';
   if (typeof loadReceiveByHolders === 'function') {
     const data = await loadReceiveByHolders();
-    const allReceivers = [...(data.owners || []), ...(data.manager || []), ...(data.employees || [])];
-    const unique = [...new Set(allReceivers)];
+    const allReceivers = [
+      data.company || 'Company / Airbnb',
+      data.defaultOD || 'Anwar-OD',
+      ...(data.custom || []),
+      ...(data.owners || []),
+      ...(data.manager || []),
+      ...(data.employees || [])
+    ];
+    const unique = [...new Set(allReceivers.filter(Boolean))];
     optionsHtml = '<option value="">-- Select Team Member --</option>' +
       unique.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
   } else {
     optionsHtml = `
       <option value="">-- Select Team Member --</option>
-      <option value="Anwar-OD">👑 Anwar-OD (Owner)</option>
-      <option value="Company">🏢 Company Account</option>
+      <option value="Company / Airbnb">🌐 Company / Airbnb</option>
+      <option value="Anwar-OD">🏦 Anwar-OD (Default Cash / UPI)</option>
       <option value="Manager">👔 Manager</option>
       <option value="Caretaker">🧹 Caretaker</option>
     `;
   }
-  if (sel) sel.innerHTML = optionsHtml;
-  if (secSel) secSel.innerHTML = optionsHtml;
+  if (sel) {
+    sel.innerHTML = optionsHtml;
+    if (preferredAdvVal) sel.value = preferredAdvVal;
+  }
+  if (secSel) {
+    secSel.innerHTML = optionsHtml;
+    if (preferredSecVal) secSel.value = preferredSecVal;
+  }
 };
 
 window.setSecurityDepositChoice = function(isYes) {
@@ -3762,6 +3813,9 @@ window.setSecurityDepositChoice = function(isYes) {
       btnNo.style.color = '#64748B';
       btnNo.style.borderColor = '#E2E8F0';
       if (fields) fields.style.display = 'block';
+      if (typeof window.onSmartSecModeChange === 'function') {
+        window.onSmartSecModeChange(document.getElementById('secMode')?.value || 'UPI');
+      }
     } else {
       btnNo.style.background = '#DC2626';
       btnNo.style.color = '#FFFFFF';
@@ -3802,12 +3856,29 @@ window.setReviewBookingChoice = function(isYes) {
   }
 };
 
-window.onSmartAdvModeChange = function(mode) {
+window.onSmartAdvModeChange = async function(mode) {
   const label = document.getElementById('smartAdvReceivedByLabel');
-  if (!label) return;
-  if (mode === 'Cash') label.innerHTML = '💵 Cash Handed Over To *';
-  else if (mode === 'UPI') label.innerHTML = '📱 UPI Received In *';
-  else label.innerHTML = '💰 Received By *';
+  if (label) {
+    if (mode === 'Cash') label.innerHTML = '💵 Cash Handed Over To *';
+    else if (mode === 'UPI') label.innerHTML = '📱 UPI Received In *';
+    else if (mode === 'Bank') label.innerHTML = '🏦 Bank Account *';
+    else label.innerHTML = '💰 Received By *';
+  }
+  const sel = document.getElementById('advReceivedBy');
+  const custom = document.getElementById('advReceivedByCustom');
+  if (sel && typeof window.populateReceivedByDropdown === 'function') {
+    const curr = typeof window.getReceiverValue === 'function' ? window.getReceiverValue('advReceivedBy', 'advReceivedByCustom') : (sel.value || '');
+    await window.populateReceivedByDropdown(sel, mode || 'UPI', curr, custom);
+  }
+};
+
+window.onSmartSecModeChange = async function(mode) {
+  const sel = document.getElementById('secReceivedBy');
+  const custom = document.getElementById('secReceivedByCustom');
+  if (sel && typeof window.populateReceivedByDropdown === 'function') {
+    const curr = typeof window.getReceiverValue === 'function' ? window.getReceiverValue('secReceivedBy', 'secReceivedByCustom') : (sel.value || '');
+    await window.populateReceivedByDropdown(sel, mode || 'UPI', curr, custom);
+  }
 };
 
 window.toggleAccordion = function(id) {
@@ -3833,7 +3904,7 @@ window.saveSmartBooking = async function() {
   const tot = parseFloat(document.getElementById('totalAmount')?.value) || 0;
   const adv = parseFloat(document.getElementById('advanceAmt')?.value) || 0;
   const advMode = document.getElementById('advMode')?.value || 'UPI';
-  const receivedBy = document.getElementById('advReceivedBy')?.value || null;
+  const receivedBy = (typeof window.getReceiverValue === 'function' ? window.getReceiverValue('advReceivedBy', 'advReceivedByCustom') : document.getElementById('advReceivedBy')?.value) || null;
 
   // Validations
   if (!gn) {
@@ -3952,7 +4023,7 @@ window.saveSmartBooking = async function() {
     if (hasSec) {
       secAmt = parseFloat(document.getElementById('secAmount')?.value) || 0;
       secMode = document.getElementById('secMode')?.value || 'UPI';
-      secReceivedBy = document.getElementById('secReceivedBy')?.value || '';
+      secReceivedBy = (typeof window.getReceiverValue === 'function' ? window.getReceiverValue('secReceivedBy', 'secReceivedByCustom') : document.getElementById('secReceivedBy')?.value) || '';
     }
 
     let smartNotes = document.getElementById('bkNotes')?.value?.trim() || '';
@@ -4025,6 +4096,10 @@ window.saveSmartBooking = async function() {
         bookingMode: insertObj.booking_mode || 'Direct'
       });
     }
+
+    // Persist custom receiver name if entered
+    await _persistSmartCustomReceiver(receivedBy);
+    await _persistSmartCustomReceiver(secReceivedBy);
 
     // Record payment if advance > 0
     if (adv > 0) {
@@ -4122,7 +4197,7 @@ window.switchBookingWizardMode = function(mode) {
     checkOutTime: document.getElementById('checkOutTime')?.value || '11:00',
     advanceAmt: Number(document.getElementById(mode === 'multi' ? 'advanceAmt' : 'multiAdvanceAmt')?.value || 0),
     advMode: document.getElementById('advMode')?.value || 'UPI',
-    advReceivedBy: document.getElementById('advReceivedBy')?.value || '',
+    advReceivedBy: (typeof window.getReceiverValue === 'function' ? window.getReceiverValue('advReceivedBy', 'advReceivedByCustom') : document.getElementById('advReceivedBy')?.value) || '',
     idType: document.getElementById('idType')?.value || 'Aadhar',
     idNo: document.getElementById('idNo')?.value || ''
   };
@@ -4327,7 +4402,7 @@ window.saveMultiSmartBooking = async function() {
   const grandTotal = Number(document.getElementById('multiTotalAmount')?.value || 0);
   const totalAdvance = Number(document.getElementById('multiAdvanceAmt')?.value || 0);
   const advMode = document.getElementById('advMode')?.value || 'UPI';
-  const advReceivedBy = document.getElementById('advReceivedBy')?.value || '';
+  const advReceivedBy = (typeof window.getReceiverValue === 'function' ? window.getReceiverValue('advReceivedBy', 'advReceivedByCustom') : document.getElementById('advReceivedBy')?.value) || '';
 
   if (totalAdvance > 0 && !advReceivedBy) {
     errDiv.innerHTML = '<div class="error" style="color:#DC2626;background:#FEF2F2;padding:10px;border-radius:8px;">⚠️ Since advance payment was received, please select who received it.</div>';
@@ -4376,7 +4451,7 @@ window.saveMultiSmartBooking = async function() {
     if (hasSec) {
       secAmt = parseFloat(document.getElementById('secAmount')?.value) || 0;
       secMode = document.getElementById('secMode')?.value || 'UPI';
-      secReceivedBy = document.getElementById('secReceivedBy')?.value || '';
+      secReceivedBy = (typeof window.getReceiverValue === 'function' ? window.getReceiverValue('secReceivedBy', 'secReceivedByCustom') : document.getElementById('secReceivedBy')?.value) || '';
     }
 
     const roomInserts = roomItems.map((r, idx) => {
@@ -4465,6 +4540,9 @@ window.saveMultiSmartBooking = async function() {
         console.warn('Flats status update warning:', fsErr);
       }
     }
+
+    await _persistSmartCustomReceiver(advReceivedBy);
+    await _persistSmartCustomReceiver(secReceivedBy);
 
     // Record advance in payment_history for all booked homestays
     if (totalAdvance > 0) {

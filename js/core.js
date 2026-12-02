@@ -7238,15 +7238,7 @@ window.printDocumentHTML = function(htmlContent, title = 'Document', options = {
       return true;
     }
 
-    // 2. Booking details drawer
-    const drawerOverlay = document.querySelector('.sbk-drawer-overlay');
-    if (drawerOverlay) {
-      if (typeof window.closeBookingDrawer === 'function') window.closeBookingDrawer();
-      else drawerOverlay.closest('#sbkDrawerContainer')?.remove();
-      return true;
-    }
-
-    // 3. Mobile spotlight search overlay
+    // 2. Mobile spotlight search overlay
     const mobileSearch = document.getElementById('mobileSearchOverlay');
     if (mobileSearch && mobileSearch.classList.contains('show')) {
       if (typeof window.closeMobileSearch === 'function') window.closeMobileSearch();
@@ -7254,18 +7246,32 @@ window.printDocumentHTML = function(htmlContent, title = 'Document', options = {
       return true;
     }
 
-    // 4. Command Palette
+    // 3. Command Palette
+    const cmdBackdrop = document.getElementById('cmdPaletteBackdrop');
+    if (cmdBackdrop && cmdBackdrop.style.display === 'flex') {
+      if (typeof window.closeCommandPalette === 'function') window.closeCommandPalette();
+      else cmdBackdrop.style.display = 'none';
+      return true;
+    }
     const cmdPalette = document.getElementById('uhhCmdPaletteOverlay');
     if (cmdPalette) {
       cmdPalette.remove();
       return true;
     }
 
-    // 5. Standard modals (.modal-overlay, .upi-modal-overlay, etc.)
+    // 4. Standard modals (.modal-overlay, .upi-modal-overlay, etc.) — close before underlying drawer
     const modals = document.querySelectorAll('.modal-overlay, .upi-modal-overlay, .luxe-rev-modal-overlay, .od-deposit-modal-overlay, .od-return-modal-overlay, .od-edit-modal-overlay, .notif-panel-overlay');
     if (modals && modals.length) {
       const topModal = modals[modals.length - 1]; // topmost in DOM
       topModal.remove();
+      return true;
+    }
+
+    // 5. Booking details drawer
+    const drawerOverlay = document.querySelector('.sbk-drawer-overlay');
+    if (drawerOverlay) {
+      if (typeof window.closeBookingDrawer === 'function') window.closeBookingDrawer();
+      else drawerOverlay.closest('#sbkDrawerContainer')?.remove();
       return true;
     }
 
@@ -7304,7 +7310,11 @@ window.printDocumentHTML = function(htmlContent, title = 'Document', options = {
       e.target.classList.contains('od-edit-modal-overlay');
 
     if (isBackdrop) {
-      e.target.remove();
+      if (e.target.classList.contains('sbk-drawer-overlay') && typeof window.closeBookingDrawer === 'function') {
+        window.closeBookingDrawer();
+      } else {
+        e.target.remove();
+      }
     }
   });
 
