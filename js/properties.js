@@ -31,6 +31,225 @@ window.logCleanerTurnaround = function(roomId, cleanerEmpId, cleanerName, dateSt
 };
 
 /**
+ * Property PDF & House Manual Guides (Cloud Sync & Direct Download)
+ * Strictly scoped to Roost & Rest Stays
+ */
+window.DEFAULT_MASTER_PDF_FOLDER = '';
+window.DEFAULT_PROPERTY_PDF_GUIDES = {};
+
+window.getMasterPdfFolderUrl = async function() {
+  let localUrl = '';
+  try { localUrl = (localStorage.getItem('roost_master_pdf_folder') || '').trim(); } catch(e) {}
+  if (window.sb) {
+    try {
+      const { data, error } = await sb.from('app_settings').select('value').eq('key', 'master_pdf_folder_url').maybeSingle();
+      if (!error && data && typeof data.value === 'string' && data.value.trim()) {
+        const val = data.value.trim();
+        window._cachedMasterPdfFolder = val;
+        try { localStorage.setItem('roost_master_pdf_folder', val); } catch(e) {}
+        return val;
+      }
+    } catch(e) {}
+  }
+  window._cachedMasterPdfFolder = localUrl;
+  return localUrl;
+};
+
+window.saveMasterPdfFolder = async function(url) {
+  const cleanUrl = String(url || '').trim();
+  window._cachedMasterPdfFolder = cleanUrl;
+  try { localStorage.setItem('roost_master_pdf_folder', cleanUrl); } catch(e) {}
+  try {
+    if (window.sb) {
+      await sb.from('app_settings').upsert({
+        key: 'master_pdf_folder_url',
+        value: cleanUrl,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'key' });
+    }
+    return true;
+  } catch(err) {
+    console.error('Error saving master_pdf_folder_url:', err);
+    return false;
+  }
+};
+
+window.openMasterPdfFolder = async function() {
+  const url = window._cachedMasterPdfFolder || await window.getMasterPdfFolderUrl();
+  if (url) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  if (window.fsn) fsn.warn('Drive Folder Not Set', 'Please paste your Roost & Rest Google Drive PDF folder link in Manage PDFs.');
+  if (typeof window.renderQuickPdfManager === 'function') window.renderQuickPdfManager();
+};
+
+window.getPropertyPdfUrl = function(roomId) {
+  if (!roomId) return '';
+  let guides = window._cachedPropertyPdfGuides || {};
+  try {
+    const raw = localStorage.getItem('roost_property_pdf_guides');
+    if (raw) guides = { ...guides, ...(JSON.parse(raw) || {}) };
+  } catch(e) {}
+
+  const url = (guides && guides[roomId])
+    || (window.DEFAULT_PROPERTY_PDF_GUIDES && window.DEFAULT_PROPERTY_PDF_GUIDES[roomId])
+    || '';
+
+  return (url && String(url).trim()) ? String(url).trim() : '';
+};
+
+window.getDirectDownloadPdfUrl = function(rawUrl) {
+  if (!rawUrl) return '';
+  const str = String(rawUrl).trim();
+  const m = str.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || str.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (m && m[1]) {
+    return `https://drive.google.com/uc?export=download&id=${m[1]}`;
+  }
+  return str;
+};
+
+window.downloadPropertyPdf = function(roomId, e) {
+  if (e) {
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+    if (typeof e.stopPropagation === 'function') e.stopPropagation();
+  }
+
+  const rawUrl = window.getPropertyPdfUrl(roomId);
+  if (!rawUrl) {
+    if (window.fsn) fsn.warn('PDF Missing', 'Is property ka PDF link abhi add nahi kiya gaya hai.');
+    else alert('Is property ka PDF link abhi add nahi kiya gaya hai.');
+    return;
+  }
+
+  if (rawUrl.includes('/drive/folders/')) {
+    window.open(rawUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+
+  const dlUrl = window.getDirectDownloadPdfUrl(rawUrl);
+  const a = document.createElement('a');
+  a.href = dlUrl;
+  a.target = '_blank';
+  a.download = (roomId || 'property') + '-guide.pdf';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { try { a.remove(); } catch(_) {} }, 1500);
+};
+
+window.copyPropertyPdfLink = function(roomId, btnEl, e) {
+  if (e) {
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+    if (typeof e.stopPropagation === 'function') e.stopPropagation();
+  }
+
+  const rawUrl = window.getPropertyPdfUrl(roomId);
+  if (!rawUrl) {
+    if (window.fsn) fsn.warn('No Link', 'Is property ka PDF link abhi add nahi kiya gaya hai.');
+    return;
+  }
+
+  const copyToClipboard = (text) => {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch(_) {}
+    ta.remove();
+    return Promise.resolve();
+  };
+
+  copyToClipboard(rawUrl).then(() => {
+    if (btnEl) {
+      const origHtml = btnEl.innerHTML;
+      btnEl.innerHTML = '✅ Copied!';
+      btnEl.style.background = '#DCFCE7';
+      btnEl.style.borderColor = '#86EFAC';
+      btnEl.style.color = '#15803D';
+      setTimeout(() => {
+        btnEl.innerHTML = origHtml;
+        btnEl.style.background = '#EFF6FF';
+        btnEl.style.borderColor = '#BFDBFE';
+        btnEl.style.color = '#1D4ED8';
+      }, 1800);
+    }
+    if (window.fsn) {
+      fsn.success('Link Copied!', 'Property PDF link clipboard me copy ho gaya.');
+    }
+  }).catch(() => {
+    if (window.fsn) fsn.error('Error', 'Clipboard access denied.');
+  });
+};
+
+window.getPropertyPdfGuides = async function() {
+  const defaults = window.DEFAULT_PROPERTY_PDF_GUIDES || {};
+  try {
+    let cached = {};
+    try {
+      const c = localStorage.getItem('roost_property_pdf_guides');
+      if (c) cached = JSON.parse(c) || {};
+    } catch(e) {}
+
+    let remoteGuides = {};
+    if (window.sb) {
+      try {
+        const { data, error } = await sb.from('app_settings').select('value').eq('key', 'property_pdf_guides').maybeSingle();
+        if (!error && data && data.value) {
+          remoteGuides = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
+        }
+      } catch(e) {}
+    }
+
+    const merged = { ...cached, ...defaults, ...(remoteGuides || {}) };
+    Object.keys(merged).forEach(k => {
+      if (!merged[k] || !String(merged[k]).trim()) delete merged[k];
+    });
+
+    window._cachedPropertyPdfGuides = merged;
+    try { localStorage.setItem('roost_property_pdf_guides', JSON.stringify(merged)); } catch(e) {}
+    return merged;
+  } catch(err) {
+    console.warn('Could not load property_pdf_guides:', err);
+    try {
+      const local = JSON.parse(localStorage.getItem('roost_property_pdf_guides') || '{}');
+      const fallback = { ...defaults, ...local };
+      window._cachedPropertyPdfGuides = fallback;
+      return fallback;
+    } catch(e) {
+      return { ...defaults };
+    }
+  }
+};
+
+window.savePropertyPdfGuides = async function(guidesMap) {
+  try {
+    const cleanMap = { ...(guidesMap || {}) };
+    Object.keys(cleanMap).forEach(k => {
+      if (!cleanMap[k] || !String(cleanMap[k]).trim()) delete cleanMap[k];
+    });
+    window._cachedPropertyPdfGuides = cleanMap;
+    const valStr = JSON.stringify(cleanMap);
+    try { localStorage.setItem('roost_property_pdf_guides', valStr); } catch(e) {}
+    if (window.sb) {
+      await sb.from('app_settings').upsert({
+        key: 'property_pdf_guides',
+        value: valStr,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'key' });
+    }
+    return true;
+  } catch(err) {
+    console.error('Error saving property_pdf_guides:', err);
+    return false;
+  }
+};
+
+/**
  * Properties & Flats Module
  * ROOST AND REST STAYS
  */
@@ -87,7 +306,9 @@ async function renderManageRooms() {
   renderShell(`<div class="loading">Loading...</div>`, 'rooms');
   const [{ data: rooms, error }, { data: emps }] = await Promise.all([
     sb.from("rooms").select("*").order("room_id"),
-    sb.from("employees").select("emp_id,name,phone,property_role,role,status").eq("status", "Active").order("name")
+    sb.from("employees").select("emp_id,name,phone,property_role,role,status").eq("status", "Active").order("name"),
+    window.getPropertyPdfGuides ? window.getPropertyPdfGuides() : Promise.resolve({}),
+    window.getMasterPdfFolderUrl ? window.getMasterPdfFolderUrl() : Promise.resolve('')
   ]);
   if (error) { renderShell(`<div class="card"><div class="error">${error.message}</div></div>`, 'rooms'); return; }
 
@@ -113,7 +334,7 @@ async function renderManageRooms() {
         grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
         gap: 6px;
         width: 100%;
-        max-width: 620px;
+        max-width: 760px;
       }
       .units-grid {
         display: grid;
@@ -243,6 +464,12 @@ async function renderManageRooms() {
             <button onclick="renderQuickMapManager()" style="background:#0F172A;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
               <span>🧭</span> Map Pins
             </button>
+            <button onclick="renderQuickPdfManager()" style="background:#0F172A;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;box-shadow:0 2px 6px rgba(15,23,42,0.25);" title="Manage & Attach Google Drive PDFs for all homestays">
+              <span>⚙️</span> Manage PDFs
+            </button>
+            <button type="button" onclick="window.openMasterPdfFolder()" style="background:#166534;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;box-shadow:0 2px 6px rgba(22,101,52,0.25);" title="Open Master Google Drive Folder with property PDFs">
+              <span>📂</span> Drive PDFs
+            </button>
             <button onclick="navigate('showcase-admin')" style="background:#0F766E;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
               <span>🌐</span> Website CMS
             </button>
@@ -344,7 +571,7 @@ async function renderManageRooms() {
                 <div style="font-size:11.5px;color:#334155;">
                   <strong>Floor:</strong> ${r.floor || '-'} &bull; <strong>Max:</strong> ${r.max_guests ? r.max_guests + ' Guests' : '-'}
                 </div>
-                <div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   ${r.map_link ? `
                     <a href="${r.map_link}" target="_blank" style="text-decoration:none;font-weight:700;color:#2563EB;font-size:11.5px;display:inline-flex;align-items:center;gap:3px;">
                       📍 Map Pin ↗
@@ -353,6 +580,28 @@ async function renderManageRooms() {
                     <span style="color:#DC2626;font-size:10.5px;font-weight:700;cursor:pointer;background:#FEE2E2;padding:2px 6px;border-radius:4px;" onclick="renderQuickMapManager()">
                       ⚠️ Missing Pin
                     </span>
+                  `}
+                  ${(window.getPropertyPdfUrl && window.getPropertyPdfUrl(r.room_id)) ? `
+                    <button type="button" onclick="downloadPropertyPdf('${r.room_id}', event)" style="background:#059669;color:#fff;border:none;padding:3px 9px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;box-shadow:0 1px 3px rgba(5,150,105,0.25);" title="Direct Download Property PDF Guide">
+                      📥 Download PDF
+                    </button>
+                    <button type="button" onclick="copyPropertyPdfLink('${r.room_id}', this, event)" style="background:#EFF6FF;border:1px solid #BFDBFE;color:#1D4ED8;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:3px;box-shadow:0 1px 2px rgba(29,78,216,0.15);" title="Copy PDF Link to share on WhatsApp or with guests">
+                      📋 Copy PDF Link
+                    </button>
+                    ${isO ? `
+                      <button type="button" onclick="renderQuickPdfManager('${r.room_id}')" style="background:#F1F5F9;border:1px solid #CBD5E1;color:#475569;border-radius:5px;padding:2px 6px;font-size:10px;cursor:pointer;" title="Change / Edit PDF link">
+                        ✏️
+                      </button>
+                    ` : ''}
+                  ` : `
+                    <span style="color:#94A3B8;font-size:10.5px;font-weight:600;background:#F1F5F9;padding:2px 7px;border-radius:6px;border:1px solid #E2E8F0;" title="No PDF Attached Yet">
+                      📄 No PDF
+                    </span>
+                    ${isO ? `
+                      <button type="button" onclick="renderQuickPdfManager('${r.room_id}')" style="background:#EFF6FF;border:1px solid #BFDBFE;color:#2563EB;border-radius:5px;padding:2px 7px;font-size:10.5px;font-weight:700;cursor:pointer;" title="Attach Google Drive PDF Link">
+                        ➕ Attach PDF
+                      </button>
+                    ` : ''}
                   `}
                 </div>
               </div>
@@ -2235,4 +2484,285 @@ window.saveAllRoomMaps = async function() {
   const modal = document.getElementById('quickMapModal');
   if (modal) modal.remove();
   renderProperties();
+};
+
+// ============ QUICK PROPERTY PDF / GOOGLE DRIVE MANAGER ============
+window.renderQuickPdfManager = async function(focusRoomId) {
+  const [{ data: rooms, error }, pdfGuides, masterFolderUrl] = await Promise.all([
+    sb.from('rooms').select('room_id, property_name, nickname, unit_no').order('room_id'),
+    window.getPropertyPdfGuides ? window.getPropertyPdfGuides() : Promise.resolve({}),
+    window.getMasterPdfFolderUrl ? window.getMasterPdfFolderUrl() : Promise.resolve('')
+  ]);
+  if (error) { if (window.fsn) fsn.error('Error', error.message); return; }
+
+  const existingModal = document.getElementById('quickPdfModal');
+  if (existingModal) existingModal.remove();
+
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.id = 'quickPdfModal';
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+
+  modal.innerHTML = `
+    <div class="modal-box" style="max-width:880px;width:95vw;max-height:90vh;overflow-y:auto;padding:22px;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,0.18);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;border-bottom:1px solid #E2E8F0;padding-bottom:12px;">
+        <div>
+          <h2 style="margin:0;font-size:18px;font-weight:800;color:#0F172A;display:flex;align-items:center;gap:8px;">
+            📑 Property PDFs &amp; House Manuals (Google Drive Portal)
+          </h2>
+          <div style="font-size:12px;color:#64748B;margin-top:4px;">
+            Attach &amp; manage Google Drive PDF links for Roost &amp; Rest Stays guest guides, brochures &amp; rules.
+          </div>
+        </div>
+        <button class="modal-close" onclick="document.getElementById('quickPdfModal').remove()" style="background:none;border:none;font-size:22px;cursor:pointer;color:#64748B;">✕</button>
+      </div>
+
+      <!-- Master Drive Folder Bar (Roost & Rest Dedicated) -->
+      <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;padding:12px 14px;margin-bottom:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:22px;">📂</span>
+            <div>
+              <div style="font-size:13px;font-weight:800;color:#166534;">Master Google Drive Folder (Roost &amp; Rest — ${(rooms || []).length} Properties)</div>
+              <div style="font-size:11px;color:#15803D;">Paste &amp; save your Roost &amp; Rest official PDF Drive folder URL below.</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" onclick="window.saveMasterFolderFromModal()" style="background:#16A34A;color:#fff;border:none;font-size:11.5px;font-weight:700;padding:7px 12px;border-radius:6px;cursor:pointer;">
+              💾 Save Folder
+            </button>
+            <button type="button" onclick="window.openMasterFolderFromModal()" style="background:#166534;color:#fff;border:none;font-size:11.5px;font-weight:700;padding:7px 12px;border-radius:6px;cursor:pointer;">
+              Open in Drive ↗
+            </button>
+            <button type="button" onclick="window.copyMasterFolderFromModal()" style="background:#DCFCE7;border:1px solid #86EFAC;color:#166534;font-size:11.5px;font-weight:700;padding:6px 10px;border-radius:6px;cursor:pointer;">
+              📋 Copy Link
+            </button>
+          </div>
+        </div>
+        <input type="text" id="roostMasterFolderInput" value="${(masterFolderUrl || '').replace(/"/g, '&quot;')}"
+               placeholder="Paste Roost &amp; Rest Google Drive Folder URL (https://drive.google.com/drive/folders/...)"
+               style="width:100%;padding:8px 10px;font-size:12px;border:1px solid #86EFAC;border-radius:6px;box-sizing:border-box;background:#fff;outline:none;" />
+      </div>
+
+      <!-- Instructions & Tip Box -->
+      <div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:12px 14px;margin-bottom:14px;display:flex;align-items:flex-start;gap:10px;">
+        <span style="font-size:20px;line-height:1;">💡</span>
+        <div style="font-size:12px;color:#92400E;line-height:1.45;">
+          <strong>How to attach a Google Drive PDF:</strong>
+          Upload your PDF to Google Drive &bull; Right click &rarr; <strong>Share</strong> &bull; Set General Access to <strong>"Anyone with the link can view"</strong> &bull; Click <strong>Copy link</strong> &bull; Paste in the property row below and click <strong>Save</strong>.
+        </div>
+      </div>
+
+      <!-- Quick Search Inside Modal -->
+      <div style="margin-bottom:14px;">
+        <input type="text" id="pdfModalSearchInput" placeholder="🔍 Search property (e.g. 101, Awadh, Nest, Monarch, Farm)..."
+               oninput="window.filterPdfModalList(this.value)"
+               style="width:100%;padding:9px 12px;font-size:13px;border:1px solid #CBD5E1;border-radius:8px;box-sizing:border-box;outline:none;" />
+      </div>
+
+      <div id="pdfModalListContainer" style="display:grid;gap:10px;">
+        ${(rooms || []).map(r => {
+          const label = r.nickname || r.unit_no || r.property_name || r.room_id;
+          const currentUrl = (pdfGuides && pdfGuides[r.room_id]) || '';
+          const hasPdf = !!currentUrl;
+          const isFocused = focusRoomId && focusRoomId === r.room_id;
+
+          return `
+            <div class="pdf-room-item" data-search="${(r.room_id + ' ' + label + ' ' + (r.unit_no || '')).toLowerCase()}" style="display:flex;align-items:center;gap:10px;background:${isFocused ? '#FEF9C3' : '#F8FAFC'};border:1px solid ${hasPdf ? '#86EFAC' : '#CBD5E1'};padding:10px 14px;border-radius:10px;flex-wrap:wrap;">
+              <div style="width:170px;flex-shrink:0;">
+                <div style="font-weight:800;font-size:13px;color:#0F172A;line-height:1.2;">${label}</div>
+                <div style="font-size:11px;color:#64748B;margin-top:2px;">${r.room_id} &bull; Unit ${r.unit_no || '-'}</div>
+              </div>
+              <div style="flex:1;min-width:220px;">
+                <input
+                  id="pdf_input_${r.room_id}"
+                  value="${currentUrl}"
+                  placeholder="Paste Google Drive or PDF link (https://drive.google.com/...)"
+                  style="width:100%;padding:8px 10px;font-size:12px;border:1px solid ${hasPdf ? '#86EFAC' : '#CBD5E1'};border-radius:6px;box-sizing:border-box;background:#fff;outline:none;"
+                />
+              </div>
+              <div style="display:flex;gap:6px;flex-shrink:0;">
+                <button
+                  type="button"
+                  class="btn-sm"
+                  onclick="window.testRoomPdf('${r.room_id}')"
+                  title="Direct Download PDF"
+                  style="background:#059669;color:#fff;font-size:11.5px;padding:7px 11px;border-radius:6px;border:none;cursor:pointer;font-weight:700;display:inline-flex;align-items:center;gap:4px;"
+                >
+                  📥 Download
+                </button>
+                <button
+                  type="button"
+                  class="btn-sm"
+                  onclick="window.copyRoomPdfFromInput('${r.room_id}', this)"
+                  title="Copy PDF Link"
+                  style="background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;font-size:11.5px;padding:7px 11px;border-radius:6px;cursor:pointer;font-weight:700;display:inline-flex;align-items:center;gap:4px;"
+                >
+                  📋 Copy PDF Link
+                </button>
+                <button
+                  type="button"
+                  class="btn-sm"
+                  onclick="window.saveSingleRoomPdf('${r.room_id}')"
+                  title="Save PDF link for this property"
+                  style="background:#16A34A;color:#fff;font-size:11.5px;padding:7px 14px;border-radius:6px;border:none;cursor:pointer;font-weight:700;display:inline-flex;align-items:center;gap:4px;"
+                >
+                  💾 Save
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div style="margin-top:20px;display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid #E2E8F0;padding-top:16px;flex-wrap:wrap;">
+        <div style="font-size:12px;color:#64748B;">
+          Links are automatically saved to Supabase cloud and accessible across all devices.
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="secondary" onclick="document.getElementById('quickPdfModal').remove()" style="padding:8px 18px;border-radius:6px;border:1px solid #CBD5E1;background:#fff;cursor:pointer;font-weight:600;">Close</button>
+          <button class="green-btn" onclick="window.saveAllRoomPdfs()" style="background:#059669;color:#fff;border:none;padding:8px 20px;border-radius:6px;cursor:pointer;font-weight:800;">💾 Save All Changes</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+
+  if (focusRoomId) {
+    setTimeout(() => {
+      const inp = document.getElementById('pdf_input_' + focusRoomId);
+      if (inp) {
+        inp.focus();
+        inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 100);
+  }
+};
+
+window.saveMasterFolderFromModal = async function() {
+  const inp = document.getElementById('roostMasterFolderInput');
+  const url = inp ? inp.value.trim() : '';
+  const ok = await window.saveMasterPdfFolder(url);
+  if (ok && window.fsn) fsn.success('Saved', url ? 'Master Google Drive folder URL saved!' : 'Master folder URL cleared.');
+  else if (!ok && window.fsn) fsn.error('Error', 'Could not save Master folder URL.');
+};
+
+window.openMasterFolderFromModal = function() {
+  const inp = document.getElementById('roostMasterFolderInput');
+  const url = inp ? inp.value.trim() : '';
+  if (!url) {
+    if (window.fsn) fsn.warn('No Link', 'Pehle Master Google Drive folder link paste karein.');
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+};
+
+window.copyMasterFolderFromModal = function() {
+  const inp = document.getElementById('roostMasterFolderInput');
+  const url = inp ? inp.value.trim() : '';
+  if (!url) {
+    if (window.fsn) fsn.warn('No Link', 'Pehle Master Google Drive folder link paste karein.');
+    return;
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url);
+  if (window.fsn) fsn.success('Copied!', 'Master Drive folder link copied to clipboard!');
+};
+
+window.filterPdfModalList = function(q) {
+  const query = (q || '').toLowerCase().trim();
+  const items = document.querySelectorAll('.pdf-room-item');
+  items.forEach(el => {
+    const s = el.getAttribute('data-search') || '';
+    el.style.display = (!query || s.includes(query)) ? 'flex' : 'none';
+  });
+};
+
+window.testRoomPdf = function(roomId) {
+  const input = document.getElementById('pdf_input_' + roomId);
+  const url = input?.value?.trim();
+  if (!url) {
+    if (window.fsn) fsn.warn('No Link', 'Please enter a Google Drive or PDF URL first.');
+    return;
+  }
+  const dlUrl = window.getDirectDownloadPdfUrl(url);
+  const a = document.createElement('a');
+  a.href = dlUrl;
+  a.target = '_blank';
+  a.download = (roomId || 'property') + '-guide.pdf';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { try { a.remove(); } catch(_) {} }, 1500);
+};
+
+window.copyRoomPdfFromInput = function(roomId, btnEl) {
+  const input = document.getElementById('pdf_input_' + roomId);
+  const url = input?.value?.trim();
+  if (!url) {
+    if (window.fsn) fsn.warn('No Link', 'Pehle Google Drive ya PDF link enter karein.');
+    return;
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url);
+  } else {
+    const ta = document.createElement('textarea');
+    ta.value = url;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch(_) {}
+    ta.remove();
+  }
+  if (btnEl) {
+    const origHtml = btnEl.innerHTML;
+    btnEl.innerHTML = '✅ Copied!';
+    setTimeout(() => { btnEl.innerHTML = origHtml; }, 1800);
+  }
+  if (window.fsn) fsn.success('Copied!', 'PDF link clipboard me copy ho gaya.');
+};
+
+window.saveSingleRoomPdf = async function(roomId) {
+  const input = document.getElementById('pdf_input_' + roomId);
+  const url = input?.value?.trim() || '';
+  const current = await window.getPropertyPdfGuides();
+  if (url) {
+    current[roomId] = url;
+  } else {
+    delete current[roomId];
+  }
+  const ok = await window.savePropertyPdfGuides(current);
+  if (ok) {
+    if (window.fsn) fsn.success('Saved', `Property PDF link saved for ${roomId}!`);
+    if (typeof window.renderManageRooms === 'function') window.renderManageRooms();
+  } else {
+    if (window.fsn) fsn.error('Error', 'Could not save PDF link to cloud.');
+  }
+};
+
+window.saveAllRoomPdfs = async function() {
+  const folderInp = document.getElementById('roostMasterFolderInput');
+  if (folderInp && window.saveMasterPdfFolder) {
+    await window.saveMasterPdfFolder(folderInp.value.trim());
+  }
+  const inputs = document.querySelectorAll('input[id^="pdf_input_"]');
+  const current = await window.getPropertyPdfGuides();
+  let count = 0;
+  for (const inp of inputs) {
+    const roomId = inp.id.replace('pdf_input_', '');
+    const url = inp.value.trim();
+    if (url) {
+      current[roomId] = url;
+      count++;
+    } else {
+      delete current[roomId];
+    }
+  }
+  const ok = await window.savePropertyPdfGuides(current);
+  if (ok) {
+    if (window.fsn) fsn.success('Saved', `Successfully saved PDF links for ${count} properties!`);
+    const modal = document.getElementById('quickPdfModal');
+    if (modal) modal.remove();
+    if (typeof window.renderManageRooms === 'function') window.renderManageRooms();
+  } else {
+    if (window.fsn) fsn.error('Error', 'Could not save PDF links.');
+  }
 };

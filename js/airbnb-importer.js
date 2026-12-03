@@ -455,7 +455,7 @@ window.AIRBNB_IMPORTER = {
     const rooms = window._importerRoomsCache || [];
     const roomSelectHtml = rooms.map(r => `<option value="${r.room_id}">${r.room_id} (${r.nickname || r.unit_no})</option>`).join('');
 
-    const targetRoomId = prompt(`Select Room ID to attach ${selected.length} photos:\nAvailable: ` + rooms.map(r => r.room_id).join(', '), rooms[0]?.room_id || 'GOM-101');
+    const targetRoomId = prompt(`Select Room ID to attach ${selected.length} photos:\nAvailable: ` + rooms.map(r => r.room_id).join(', '), rooms[0]?.room_id || 'RST-101');
     if (!targetRoomId) return;
 
     try {
@@ -474,7 +474,7 @@ window.AIRBNB_IMPORTER = {
       }
 
       // Also save in localStorage
-      localStorage.setItem('tuhh_room_photos_' + targetRoomId, JSON.stringify(selected));
+      localStorage.setItem('roost_room_photos_' + targetRoomId, JSON.stringify(selected));
 
       if (window.fsn?.success) {
         fsn.success('Photos Saved', `✅ ${selected.length} high-res photos linked to ${targetRoomId}`);
@@ -540,7 +540,7 @@ window.AIRBNB_IMPORTER = {
 
       // Save photos
       const selected = this.getSelectedPhotos();
-      localStorage.setItem('tuhh_room_photos_' + targetRoomId, JSON.stringify(selected.length > 0 ? selected : data.photos));
+      localStorage.setItem('roost_room_photos_' + targetRoomId, JSON.stringify(selected.length > 0 ? selected : data.photos));
 
       document.querySelector('.modal-overlay:last-child')?.remove();
       document.getElementById('airbnbImporterModal')?.remove();

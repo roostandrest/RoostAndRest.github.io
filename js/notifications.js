@@ -442,7 +442,7 @@
 
     const title = cfg.title || 'Roost And Rest Stays';
     const body = (cfg.message || '') + (cfg.sub ? ` • ${cfg.sub}` : '');
-    const tag = 'uhhs-' + (cfg.entityId || Date.now());
+    const tag = 'roost-' + (cfg.entityId || Date.now());
 
     const options = {
       body: body,
@@ -668,7 +668,7 @@
             <button type="button" id="notifMuteToggle" title="Toggle sound alerts" style="background:${NOTIF.isMuted ? '#FEE2E2' : '#F1F5F9'};border:1px solid #CBD5E1;border-radius:20px;padding:3px 10px;font-size:11px;font-weight:700;cursor:pointer;color:${NOTIF.isMuted ? '#DC2626' : '#334155'};display:inline-flex;align-items:center;gap:4px;">
               ${NOTIF.isMuted ? '🔇 Muted' : '🔊 Sound ON'}
             </button>
-            <button type="button" onclick="window.notifications && window.notifications.playSound('booking')" title="Test crystal notification chime" style="background:#FEF3C7;border:1px solid #FCD34D;border-radius:20px;padding:3px 10px;font-size:11px;font-weight:700;cursor:pointer;color:#92400E;display:inline-flex;align-items:center;gap:4px;">
+            <button type="button" onclick="window.testNotificationSound('booking')" title="Test Chime Sound &amp; Notification Popup" style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:20px;padding:3px 10px;font-size:11px;font-weight:700;cursor:pointer;color:#059669;display:inline-flex;align-items:center;gap:4px;">
               🔔 Test Sound
             </button>
             <button type="button" onclick="window.notifications.requestPushPermission()" title="Enable OS / Mobile Push Alerts" style="background:#EEF2FF;border:1px solid #C7D2FE;border-radius:20px;padding:3px 10px;font-size:11px;font-weight:700;cursor:pointer;color:#4F46E5;display:inline-flex;align-items:center;gap:4px;">
@@ -1104,6 +1104,67 @@
     }
   };
 
+  function testNotificationSound(type = 'booking') {
+    if (NOTIF.isMuted) {
+      NOTIF.isMuted = false;
+      localStorage.setItem('uh_notif_muted', 'false');
+    }
+    try {
+      const ctx = getAudioContext();
+      if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    } catch(e) {}
+
+    const titles = {
+      booking: '📅 Test Booking Alert: Luxury Homestay',
+      payment: '💰 Test Payment Alert: ₹5,000 Received',
+      checkin: '🔑 Test Check-in: Guest Arrived'
+    };
+    notify({
+      type: type,
+      icon: type === 'booking' ? '📅' : (type === 'payment' ? '💰' : '🔑'),
+      title: titles[type] || '🔔 Notification Test',
+      message: 'Sound and popup are working perfectly on this device!',
+      sub: 'Realtime Audio & Toast Verified',
+      sound: type,
+      page: 'bookings'
+    });
+  }
+
+  // ─── Daily 12:30 PM IST Mobile/Desktop Screen Reminder ("Laptop ON Karo") ───
+  function checkLaptop1230Reminder() {
+    try {
+      const now = new Date();
+      const fmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hour12: false
+      });
+      const p = {};
+      fmt.formatToParts(now).forEach(x => { p[x.type] = x.value; });
+      const todayIST = `${p.year}-${p.month}-${p.day}`;
+      const hr = parseInt(p.hour, 10);
+      const min = parseInt(p.minute, 10);
+
+      if (hr === 12 && min >= 30 && min <= 59) {
+        const key = 'roost_laptop_1230_reminded_' + todayIST;
+        if (!localStorage.getItem(key)) {
+          localStorage.setItem(key, '1');
+          notify({
+            type: 'checkin',
+            icon: '💻',
+            title: '💻 Laptop ON Karo! (1:00 PM in 30 Min)',
+            message: '1:00 PM par aaj ke Guests ko Caretaker/Maps aur Investors ko Booking details auto-send hone hain.',
+            sub: 'WhatsApp Hub • Daily 12:30 PM Reminder',
+            page: 'whatsapp-hub',
+            sound: 'booking',
+            entityId: 'laptop_1230_' + todayIST,
+            entityType: 'reminder'
+          });
+        }
+      }
+    } catch (e) {}
+  }
+
   // Expose globals
   window.notifications = {
     start: startAll,
@@ -1114,20 +1175,13 @@
     updateBadge: updateBadge,
     requestPushPermission: requestPushPermission,
     checkLowInventory: checkLowInventoryAlert,
+    testSound: testNotificationSound,
     history: () => NOTIF.history
   };
   window.notify = notify;
   window.showToast = showToast;
   window.requestPushPermission = requestPushPermission;
   window.playNotificationChime = playSound;
-
-  function testNotificationSound() {
-    const ctx = getAudioContext();
-    if (ctx && ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
-    }
-    playSound('booking');
-  }
   window.testNotificationSound = testNotificationSound;
 
   // Auto-start when session ready
@@ -1140,7 +1194,9 @@
       updateBadge();
       fetchUnreadFromDB(); // ✅ Load persistent notifications on login
       checkPendingWebsiteBookings(); // ✅ Proactive check for website bookings awaiting approval
+      checkLaptop1230Reminder(); // ⏰ Check 12:30 PM Laptop ON reminder
       setInterval(checkPendingWebsiteBookings, 25000); // 🔁 Auto-poll queue every 25s for bulletproof reliability
+      setInterval(checkLaptop1230Reminder, 30000); // ⏰ Check 12:30 PM Laptop ON reminder every 30s
     }
     if (tries > 120) {
       clearInterval(timer);
@@ -1275,7 +1331,7 @@ window.openNotificationTarget = function(n) {
   let entityType = n.entityType || (n.type === 'payment' ? 'payment' : (n.type === 'task' ? 'task' : (n.type === 'booking' || n.type === 'checkin' || n.type === 'checkout') ? 'booking' : (n.type === 'reminder' ? 'reminder' : null)));
   
   if (!entityType && entityId) {
-    if (String(entityId).startsWith('UH') || String(entityId).length >= 8) entityType = 'booking';
+    if (/^(RR|RST|BK|UH)/i.test(String(entityId)) || String(entityId).length >= 8) entityType = 'booking';
   }
 
   let targetPage = n.page;
