@@ -1,4 +1,4 @@
-const CACHE_NAME = 'roost-live-v641';
+const CACHE_NAME = 'roost-live-v642';
 const RUNTIME_CACHE = 'roost-runtime-v641';
 
 const CORE_ASSETS = [

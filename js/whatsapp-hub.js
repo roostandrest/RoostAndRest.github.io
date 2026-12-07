@@ -829,7 +829,7 @@
       return;
     }
     try {
-      const istToday = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const istToday = window.getHotelToday ? window.getHotelToday() : new Date(Date.now() - 11 * 3600 * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
       const ciOnly = String(b.check_in || '').slice(0, 10);
       if (ciOnly && istToday && ciOnly < istToday) {
         return; // Never send investor alerts for past/backdated bookings
@@ -910,7 +910,7 @@
 
     const ciDate = fmtD(b.check_in);
     const coDate = fmtD(b.check_out);
-    const todayLabel = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+    const todayLabel = window.getHotelTodayLabel ? window.getHotelTodayLabel() : new Date(Date.now() - 11 * 3600 * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
     const guestName = (b.guest_name || 'Guest').trim();
     const text =
@@ -2804,7 +2804,7 @@ _Roost And Rest Stays_`;
   window.openInvestorPreviewModal = async function(targetDate = null) {
     await loadConfig();
     const gwUrl = (HUB.config?.gateway_url || 'http://localhost:3001').replace(/\/+$/, '');
-    const istToday = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const istToday = window.getHotelToday ? window.getHotelToday() : new Date(Date.now() - 11 * 3600 * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     const selDate = targetDate || istToday;
 
     document.getElementById('invPreviewModal')?.remove();
@@ -2854,6 +2854,7 @@ _Roost And Rest Stays_`;
             <input type="date" id="invPreviewDateInput" value="${escapeHtml(data.dateStr)}" onchange="window.openInvestorPreviewModal(this.value)" style="padding:5px 8px;border:1px solid #CBD5E1;border-radius:6px;font-weight:700;font-size:12px;" />
             <button type="button" onclick="window.openInvestorPreviewModal('2026-12-01')" style="background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;padding:5px 9px;border-radius:6px;font-weight:800;font-size:11px;cursor:pointer;">1 Dec</button>
             <button type="button" onclick="window.openInvestorPreviewModal('${escapeHtml(istToday)}')" style="background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;padding:5px 9px;border-radius:6px;font-weight:800;font-size:11px;cursor:pointer;">Today</button>
+            ${(window.isHotelRolloverWindow && window.isHotelRolloverWindow()) ? `<span style="font-size:11px;background:#FEF9C3;color:#854D0E;border:1px solid #FDE047;padding:3px 8px;border-radius:999px;font-weight:800;">🏨 Hotel Day (11 AM tak same date)</span>` : ''}
             <span style="font-size:12px;color:#475569;">· <b>Messages Ready:</b> ${data.items?.length || 0}</span>
           </div>
           <button type="button" onclick="window._sendApprovedPreviewBatch()" id="btnSendApprovedBatch" style="background:#16A34A;color:#fff;border:none;padding:9px 16px;border-radius:8px;font-weight:800;font-size:12.5px;cursor:pointer;">
